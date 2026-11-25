@@ -10,6 +10,8 @@ import { SeatEditor } from './seatmap.js';
 import { tagLibrary, tagCounts, openTagManager } from '../tags.js';
 import { dispCfg, formatName, sortRows, openDisplayDialog } from '../display.js';
 import { openNotesReport } from '../reports.js';
+import { ClassMemos, dueMemos, memosOf } from './memos.js';
+import { GroupsTab } from './groups.js';
 import { photoOf } from '../store.js';
 
 export function ClassesPage() {
@@ -88,7 +90,7 @@ export function ClassPage({ id, tab = 'students' }) {
       <a class="btn" href=${`#/names?class=${c.id}`}><${Icon} name="eye" /> اختبر نفسك في الأسماء</a>
       <${Btn} cls="soft" onClick=${async () => { const s = await openSession({ classId: c.id, date: today, period: null, manual: true }); go('#/session/' + s.id); }}><${Icon} name="play" /> حصة يدوية</${Btn}>
       <${Btn} cls="primary" onClick=${add}><${Icon} name="plus" /> طالب</${Btn}></div></div>
-    <${Tabs} active=${tab} onChange=${setTab} tabs=${[{ key: 'students', label: 'الطلاب' }, { key: 'seats', label: 'خريطة المقاعد' }, { key: 'fair', label: 'لوحة العدالة' }]} />
+    <${Tabs} active=${tab} onChange=${setTab} tabs=${[{ key: 'students', label: 'الطلاب' }, { key: 'seats', label: 'خريطة المقاعد' }, { key: 'fair', label: 'لوحة العدالة' }, { key: 'groups', label: 'المجموعات' }, { key: 'memos', label: `المذكرات${dueMemos(c.id).length ? ' 🔔' : memosOf(c.id).length ? ` (${memosOf(c.id).length})` : ''}` }]} />
     ${tab === 'students' ? html`
       <div class="row" style="margin-bottom:12px"><div class="search grow" style="max-width:420px"><${Icon} name="search" size=${18} /><input placeholder="ابحث بجزء من الاسم أو بالرقم" value=${q} onInput=${e => setQ(e.target.value)} /></div>
         ${usedTags.length ? html`<select style="width:auto;max-width:220px" value=${tag} onChange=${e => setTag(e.target.value)} title="عرض الطلاب الذين يحملون وسماً معيناً"><option value="">كل الوسوم</option>${usedTags.map(t => html`<option value=${t}>${t}</option>`)}</select>` : null}
@@ -104,6 +106,8 @@ export function ClassPage({ id, tab = 'students' }) {
       })}</div>` : html`<${Empty} icon="users" title=${q || tag ? 'لا نتائج' : 'لا يوجد طلاب'}>${!q && !tag ? html`<button class="btn primary" onClick=${add}>إضافة طالب</button>` : null}</${Empty}>`}` : null}
     ${tab === 'seats' ? html`<${SeatEditor} c=${c} />` : null}
     ${tab === 'fair' ? html`<${Fairness} c=${c} />` : null}
+    ${tab === 'groups' ? html`<${GroupsTab} c=${c} />` : null}
+    ${tab === 'memos' ? html`<${ClassMemos} c=${c} />` : null}
   </div>`;
 }
 

@@ -14,6 +14,7 @@ import { HW_STATUS, taskMode } from '../grading.js';
 import { dispCfg, formatName, sortRows, groupByLetter, openDisplayDialog } from '../display.js';
 import { photoOf } from '../store.js';
 import { attendanceReport } from '../reports.js';
+import { MemoBanner } from './memos.js';
 import { NOTE_KINDS } from '../defaults.js';
 
 const ATT_NEXT = { present: 'absent_unexcused', absent_unexcused: 'absent_excused', absent_excused: 'late', late: 'present' };
@@ -91,6 +92,7 @@ export function SessionPage({ id }) {
       <${Btn} cls="sm deep" onClick=${() => endSession(s.id)}><${Icon} name="stop" size=${16} /> إنهاء الحصة</${Btn}>
     </div>
     <${LinkBar} s=${s} />
+    <${MemoBanner} classId=${s.class_id} />
     <${PlanBar} s=${s} />
     <div class="sess-bar">
       <button class="btn primary pick-btn" onClick=${() => openPicker(s.id)}><${Icon} name="shuffle" /> اختر طالباً <span class="kbd" style="color:#fff;opacity:.8">مسافة</span></button>

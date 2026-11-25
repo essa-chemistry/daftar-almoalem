@@ -591,3 +591,45 @@ td.gb-sum b { font-size: .95rem; color: var(--primary-strong); }
 .vz-box .vz { max-height: 320px; }
 .an-grid .span-2 { grid-column: 1 / -1; }
 .an-grid .card h2 { font-size: 1.05rem; margin: 0 0 8px; }
+/* مذكرات الفصل */
+.memo-list { display: flex; flex-direction: column; gap: 8px; }
+.memo { display: flex; align-items: flex-start; gap: 10px; padding: 12px 14px; border-radius: 14px; border: 1px solid var(--line); background: var(--surface); }
+.memo.pinned { border-color: color-mix(in oklab, var(--primary) 45%, transparent); box-shadow: inset 4px 0 0 var(--primary); }
+.memo.done { opacity: .62; } .memo.done .memo-txt { text-decoration: line-through; }
+.memo-txt { white-space: pre-wrap; line-height: 1.6; }
+.memo-chk { flex: none; width: 26px; height: 26px; border-radius: 8px; border: 2px solid var(--primary); background: var(--surface); color: #fff; font-weight: 900; cursor: pointer; margin-top: 2px; }
+.memo-chk.on { background: var(--primary); }
+.memo-ic { flex: none; width: 26px; height: 26px; display: grid; place-items: center; color: var(--muted); margin-top: 2px; }
+.memo-act { display: flex; gap: 2px; } .memo-act .icon-btn { width: 32px; height: 32px; } .memo-act .icon-btn.on { background: var(--primary-soft); }
+.memo-new textarea { min-height: 72px; }
+.memo-banner { display: flex; flex-direction: column; gap: 6px; padding: 10px 14px; margin-bottom: 10px; border-radius: 14px; background: var(--warn-bg, #fff4e0); border: 1px solid color-mix(in oklab, var(--warn, #d97706) 40%, transparent); }
+.memo-today a { color: inherit; }
+/* المجموعات */
+.gp-opts { grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
+.gp-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
+.gp-card { border-radius: 16px; border: 1px solid var(--line); background: var(--surface); padding: 10px 12px; border-top: 5px solid var(--gc, var(--primary)); }
+.gp-card.target { cursor: pointer; outline: 2px dashed var(--gc, var(--primary)); outline-offset: 2px; }
+.gp-card .gp-h { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; margin-bottom: 6px; }
+.gp-card .gp-h b { font-size: 1.05rem; white-space: nowrap; } .gp-card .gp-h small { color: var(--muted); }
+.gp-card ol { margin: 0; padding-inline-start: 22px; display: flex; flex-direction: column; gap: 2px; }
+.gp-card li { display: flex; align-items: center; justify-content: space-between; gap: 4px; }
+.gp-card li.mv { background: var(--primary-soft); border-radius: 8px; }
+.gp-card .lnk { background: none; border: 0; font: inherit; color: var(--ink); cursor: pointer; padding: 3px 0; text-align: start; }
+.ld-btn { background: none; border: 0; cursor: pointer; color: var(--line); font-size: 1rem; } .ld-btn.on { color: #d99a00; }
+.c0 { --gc: #2a78d6; } .c1 { --gc: #1baa7a; } .c2 { --gc: #e07a1f; } .c3 { --gc: #8a5ad6; } .c4 { --gc: #d6458a; } .c5 { --gc: #1a9bb8; } .c6 { --gc: #b8932a; } .c7 { --gc: #5b6b7d; }
+.gp-proj { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; }
+.gp-pcard { border-radius: 18px; padding: 14px 18px; background: var(--surface); border: 1px solid var(--line); border-top: 8px solid var(--gc); }
+.gp-pcard h3 { margin: 0 0 8px; font-size: 1.5rem; color: var(--gc); }
+.gp-pcard ol { margin: 0; padding-inline-start: 26px; font-size: 1.25rem; line-height: 1.8; font-weight: 700; }
+.gp-pcard .ld { color: #d99a00; }
+/* تقارير البرامج */
+.pg-list { display: flex; flex-direction: column; gap: 10px; }
+.pg-item { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.pg-cover { width: 92px; height: 70px; object-fit: cover; border-radius: 12px; flex: none; }
+.pg-cover.ph { display: grid; place-items: center; background: var(--primary-soft); color: var(--primary); }
+.pg-thumbs { display: flex; flex-wrap: wrap; gap: 8px; }
+.pg-thumb { position: relative; width: 110px; height: 82px; border-radius: 10px; overflow: hidden; border: 1px solid var(--line); }
+.pg-thumb img { width: 100%; height: 100%; object-fit: cover; }
+.pg-thumb button { position: absolute; top: 4px; inset-inline-end: 4px; width: 24px; height: 24px; border-radius: 50%; border: 0; background: rgb(0 0 0 / .6); color: #fff; cursor: pointer; }
+.pg-add { width: 110px; height: 82px; border-radius: 10px; border: 2px dashed var(--line); display: grid; place-items: center; align-content: center; gap: 4px; color: var(--muted); cursor: pointer; font-size: .8rem; }
+.pg-add:hover { border-color: var(--primary); color: var(--primary); }

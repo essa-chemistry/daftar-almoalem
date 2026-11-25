@@ -183,3 +183,24 @@ table.pr.gb .sum { background: #eef4f6; font-weight: 700; }
 .an-print .an-two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; align-items: start; break-inside: avoid; }
 .an-print svg { break-inside: avoid; }
 .an-print table.pr { font-size: 8.5pt; }
+/* تقرير تنفيذ برنامج */
+.pg-title { text-align: center; font-size: 15pt; font-weight: 800; color: #0f4f5c; margin: 2px 0 10px; }
+.pg-info { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-bottom: 8px; }
+.pg-info > div { border: 1px solid #dfe6ec; border-radius: 9px; padding: 5px 8px; background: #fbfcfd; }
+.pg-info span { display: block; font-size: 7.6pt; color: #12806f; font-weight: 700; } .pg-info b { font-size: 9.5pt; } .pg-info small { color: #66727d; font-weight: 400; }
+.pg-sec { margin-top: 8px; break-inside: avoid; }
+.pg-sec h2 { font-size: 11pt; font-weight: 800; margin: 0 0 4px; border-inline-start: 4px solid #12806f; padding-inline-start: 8px; background: #f1f8f6; border-radius: 0 6px 6px 0; padding-block: 3px; }
+.pg-sec p, .pg-sec ol { margin: 2px 0; font-size: 10pt; line-height: 1.7; } .pg-sec ol { padding-inline-start: 20px; }
+.pg-photos { display: grid; gap: 6px; grid-template-columns: repeat(3, 1fr); }
+.pg-photos.n1 { grid-template-columns: 1fr; } .pg-photos.n2, .pg-photos.n4 { grid-template-columns: repeat(2, 1fr); }
+.pg-photos > div { aspect-ratio: 4 / 3; border-radius: 8px; overflow: hidden; border: 1px solid #dfe6ec; }
+.pg-photos.n1 > div { aspect-ratio: 16 / 9; max-height: 95mm; }
+.pg-photos img { width: 100%; height: 100%; object-fit: cover; display: block; }
+/* مجموعات العمل */
+.gp-print { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+.gp-print .gp-card { border: 1px solid #cfd8e0; border-top: 4px solid #12806f; border-radius: 9px; padding: 6px 10px; break-inside: avoid; }
+.gp-print .gp-h { display: flex; justify-content: space-between; border-bottom: 1px dashed #dfe6ec; margin-bottom: 4px; padding-bottom: 3px; }
+.gp-print .gp-h b { font-size: 11pt; } .gp-print .gp-h small { color: #66727d; }
+.gp-print ol { margin: 0; padding-inline-start: 18px; font-size: 10pt; line-height: 1.7; }
+.gp-print .ld { color: #b07a00; font-size: 8pt; font-weight: 700; }
+.gp-print .gp-task { margin-top: 4px; font-size: 8.5pt; color: #66727d; }

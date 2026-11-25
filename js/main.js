@@ -16,6 +16,7 @@ import { ImportPage } from './views/importer.js';
 import { TasksPage, TaskPage } from './views/tasks.js';
 import { GradebookPage } from './views/gradebook.js';
 import { AnalyticsPage } from './views/analytics.js';
+import { ProgramsPage } from './views/programs.js';
 import { openFinder, bindFinderKeys } from './views/finder.js';
 import { GradesPage, GradeDetailPage } from './views/grades.js';
 import { PrintPage } from './views/printview.js';
@@ -47,10 +48,11 @@ const NAV = [
   { k: 'grades', label: 'الدرجات', icon: 'grades', also: ['grade'] },
   { k: 'analytics', label: 'التحليل', icon: 'trend' },
   { k: 'plan', label: 'الخطة', icon: 'book' },
+  { k: 'programs', label: 'البرامج والأنشطة', icon: 'star', side: true },
   { k: 'print', label: 'الطباعة والنماذج', icon: 'print', also: ['paper', 'form'] },
   { k: 'settings', label: 'الإعدادات', icon: 'settings' },
 ];
-const NavItems = ({ route }) => NAV.map(n => html`<a href=${'#/' + n.k} class=${'nav-item' + (route.name === n.k || n.also?.includes(route.name) ? ' on' : '')}><${Icon} name=${n.icon} size=${22} /><span>${n.label}</span></a>`);
+const NavItems = ({ route, bottom = false }) => NAV.filter(n => !(bottom && n.side)).map(n => html`<a href=${'#/' + n.k} class=${'nav-item' + (route.name === n.k || n.also?.includes(route.name) ? ' on' : '')}><${Icon} name=${n.icon} size=${22} /><span>${n.label}</span></a>`);
 
 function WsSwitcher() {
   const choose = () => openModal(close => html`<${ModalHead} title="مساحات العمل" close=${close} />
@@ -102,6 +104,7 @@ function Page({ route }) {
     case 'task': return html`<${TaskPage} id=${a[0]} classId=${q.class} />`;
     case 'gradebook': return html`<${GradebookPage} q=${q} />`;
     case 'analytics': return html`<${AnalyticsPage} q=${q} />`;
+    case 'programs': return html`<${ProgramsPage} />`;
     case 'grades': return html`<${GradesPage} q=${q} />`;
     case 'grade': return html`<${GradeDetailPage} classId=${a[0]} term=${+a[1]} studentId=${a[2]} pid=${q.p || null} />`;
     case 'print': return html`<${PrintPage} q=${q} />`;
@@ -130,7 +133,7 @@ function App() {
       ${SYNC.mode === 'demo' ? html`<div class="demo-bar">وضع تجريبي: البيانات محفوظة على هذا الجهاز فقط ولا تُرفع لأي خادم. لربط التطبيق بحسابك اتبع خطوات README.</div>` : null}
       <${Guard} key=${route.name + route.args.join('/') + (route.name === 'form' ? JSON.stringify(route.q) : '')}><${Page} route=${route} /></${Guard}>
     </div>
-    <nav class="bottom-nav"><${NavItems} route=${route} /></nav>
+    <nav class="bottom-nav"><${NavItems} route=${route} bottom=${true} /></nav>
   </div><${Guard}><${ModalHost} /></${Guard}><${ToastHost} />`;
 }
 

@@ -71,6 +71,7 @@ export function PrintPage({ q = {} }) {
         <p class="muted small" style="margin:0">${dayMeetings.length ? `حصص هذا الفصل في ${DAY_NAMES[dow(s.date)]}: ${dayMeetings.map(m => m.period).join('، ')}` : 'لا توجد حصة لهذا الفصل في الجدول بهذا التاريخ.'}</p>
         <${Btn} cls="primary lg" onClick=${doSession}><${Icon} name="print" /> طباعة كشف الحصة</${Btn}>
       </div>
+      <div class="card stack"><h2><${Icon} name="star" /> تقارير تنفيذ البرامج والأنشطة</h2><p class="muted small" style="margin:0">وثّق الفعاليات والأنشطة المنفذة مع صورها واطبعها.</p><a class="btn soft" href="#/programs">فتح تقارير البرامج</a></div>
       <div class="card stack"><h2><${Icon} name="file" /> تقارير الحضور (PDF)</h2>
         <div class="chips"><button class=${'chip' + (rp.kind === 'day' ? ' on' : '')} onClick=${() => setRp({ ...rp, kind: 'day', order: 'status' })}>كشف حضور يومي (حصة)</button><button class=${'chip' + (rp.kind === 'range' ? ' on' : '')} onClick=${() => setRp({ ...rp, kind: 'range', order: 'alpha' })}>تقرير حضور فترة</button></div>
         <div class="form-grid">

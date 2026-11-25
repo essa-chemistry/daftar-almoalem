@@ -1,5 +1,6 @@
 // الرئيسية «اليوم»: حصص اليوم من الجدول + تنبيهات
 import { html, useEffect, useState } from '../lib.js';
+import { dueMemos, toggleDone } from './memos.js';
 import { workspace, calCtx, get, ws, all, findSession, className, classes, roster, S } from '../store.js';
 import { meetingsOn, periodInfo, periodAt, isHeldStatus, isWorkday, holidayOn, EXC_KINDS, termOf } from '../calendar.js';
 import { progress } from '../plan.js';
@@ -97,6 +98,7 @@ export function TodayPage() {
         ${manual.length ? html`<div class="section-title" style="margin-top:16px">حصص يدوية اليوم</div>${manual.map(s => html`<div class="lesson"><span class="pn">${s.period || '+'}</span><div><div class="ttl">${className(get('classes', s.class_id))}</div><div class="tm">حصة يدوية ${s.reason ? '• ' + s.reason : ''}</div></div><div class="act"><a class="btn" href=${'#/session/' + s.id}>فتح</a></div></div>`)}` : null}
       </section>
       <aside>
+        ${(() => { const due = dueMemos(); return due.length ? html`<div class="section-title">تذكيرات الفصول</div><div class="card memo-today" style="margin-bottom:14px">${due.map(m => html`<div class="row" style="gap:8px;padding:6px 0;border-bottom:1px solid var(--line)"><span class=${'badge ' + (m.due < today ? 'neg' : 'warn')}>${m.due < today ? 'متأخر' : 'اليوم'}</span><a class="grow" href=${'#/class/' + m.class_id + '?tab=memos'}><b>${className(get('classes', m.class_id))}:</b> ${m.text}</a><button class="btn sm soft" onClick=${() => toggleDone(m)}>تم</button></div>`)}</div>` : null; })()}
         <div class="section-title">تنبيهات</div>
         <div class="card">
           ${alerts.length ? alerts.map(a => html`<div class=${'alert-item' + (a.warn ? ' warn' : '')} style=${a.href ? 'cursor:pointer' : ''} onClick=${() => a.href && go(a.href)}><${Icon} name=${a.icon} /><div>${a.text}</div></div>`)

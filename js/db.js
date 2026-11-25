@@ -8,9 +8,11 @@ export const TABLES = [
   'referrals', 'name_practice',
   // المرحلة 3
   'portal_snapshots', 'photo_requests', 'plan_lessons',
+  // phase5
+  'program_reports', 'class_memos', 'group_sets',
 ];
 const DB_NAME = 'daftar-almoalem';
-const VERSION = 3; // 2: جداول المرحلة 2، 3: جداول المرحلة 3 (تُضاف دون مساس بالبيانات)
+const VERSION = 4; // 2: جداول المرحلة 2، 3: جداول المرحلة 3، 4: phase5 (تُضاف دون مساس بالبيانات)
 let dbp = null;
 
 export function openDB() {
