@@ -40,7 +40,7 @@ export function gradeStudent(studentId, classId, term, { today = todayISO(), pid
     attendance: all('attendance', a => a.student_id === studentId && ids.has(a.class_id)),
     events: all('events', e => e.student_id === studentId && ids.has(e.class_id)),
     eventTypes: ws('event_types'),
-    tasks: ws('tasks', t => (t.class_ids || []).some(c => ids.has(c))),
+    tasks: (() => { const mine = new Set(all('task_results', x => x.student_id === studentId && !x.deleted && (x.status || (x.score != null && x.score !== ''))).map(x => x.task_id)); return ws('tasks', t => (t.class_ids || []).some(c => ids.has(c)) || mine.has(t.id)); })(),
     results: all('task_results', x => x.student_id === studentId),
     scheme: schemeFor(cls.grade, term),
     overrides: all('grade_overrides', o => o.student_id === studentId && o.class_id === classId && +o.term === +term && (o.period || null) === r.pid),

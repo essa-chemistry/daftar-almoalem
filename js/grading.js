@@ -68,6 +68,9 @@ export function computeStudent(inp) {
   const inTerm = d => d >= term.start && d <= cutoff;
   const enrolled = d => enrollments.some(e => !e.deleted && e.start_date <= d && (!e.end_date || d <= e.end_date));
   const inPeriod = d => inTerm(d) && enrolled(d);
+  // مهمة تُحتسب: خلال فترة تسجيله، أو رُصدت له نتيجة فيها صراحةً (مثل طالب نُقل فرُصد له اختبار فصله السابق)
+  const recorded = new Set(results.filter(r => !r.deleted && (r.status || (r.score != null && r.score !== ''))).map(r => r.task_id));
+  const taskIn = t => inTerm(t.date) && (enrolled(t.date) || recorded.has(t.id));
   const hasPeriod = enrollments.some(e => !e.deleted && e.start_date <= cutoff && (!e.end_date || e.end_date >= term.start));
 
   // ---------- الحضور ----------
@@ -181,7 +184,7 @@ export function computeStudent(inp) {
   }
   function byRatio(cat) {
     const kinds = cat.task_kinds || [];
-    const ts = tasks.filter(t => !t.deleted && kinds.includes(t.kind) && !t.makeup_of && inPeriod(t.date))
+    const ts = tasks.filter(t => !t.deleted && kinds.includes(t.kind) && !t.makeup_of && taskIn(t))
       .sort((a, b) => a.date.localeCompare(b.date));
     const items = ts.map(evalTask);
     const counted = items.filter(i => !i.excluded);
@@ -196,7 +199,7 @@ export function computeStudent(inp) {
 
   // ---------- الاختبارات الشهرية ----------
   const mcfg = { method: 'avg', n: 2, outOf: 20, ...(scheme.monthly || {}) };
-  const mTasks = tasks.filter(t => !t.deleted && t.kind === 'monthly' && !t.makeup_of && inPeriod(t.date)).sort((a, b) => a.date.localeCompare(b.date));
+  const mTasks = tasks.filter(t => !t.deleted && t.kind === 'monthly' && !t.makeup_of && taskIn(t)).sort((a, b) => a.date.localeCompare(b.date));
   const mItems = mTasks.map(evalTask).map(i => ({ ...i, pct: i.excluded ? null : i.earned / i.max }));
   const pcts = mItems.filter(i => i.pct != null).map(i => i.pct);
   let mVal = null, mText = 'لا توجد اختبارات شهرية مرصودة بعد';
@@ -212,7 +215,7 @@ export function computeStudent(inp) {
   const mSug = mVal == null ? null : R(clamp(mVal, 0, mcfg.outOf));
   const monthly = { key: 'monthly', name: 'الاختبارات الشهرية', weight: mcfg.outOf, suggested: mSug, final: mOv ? +mOv.value : mSug, override: mOv, text: mText, items: mItems };
 
-  const finals = tasks.filter(t => !t.deleted && t.kind === 'final' && inPeriod(t.date)).map(evalTask);
+  const finals = tasks.filter(t => !t.deleted && t.kind === 'final' && taskIn(t)).map(evalTask);
 
   const total = sum(categories.map(c => c.final ?? 0));
   const complete = categories.every(c => c.final != null);

@@ -340,7 +340,7 @@ export function GradebookPage({ q = {} }) {
       <tbody>${rows.map((x, ri) => { const sid = x.student.id; const g = gs.get(sid);
         return html`<tr key=${sid}><td class="num">${x.student.seat_no || ri + 1}</td><td class="pname"><a href=${`#/student/${sid}`}>${x.student.full_name}</a></td>
           ${tasks.map((t, ci) => { const k = `${t.id}|${sid}`; const ex = res.get(k);
-            if (!enrolledOn(sid, cid, t.date)) return html`<td class="gb-c shaded" title="غير مسجل في الفصل بتاريخ المهمة"></td>`;
+            const out = !enrolledOn(sid, cid, t.date);
             const v = k in edit ? edit[k] : cellText(ex, t);
             const p = k in edit ? parseCell(v, t) : null;
             const ref = el => { inputs.current[`${ri}|${ci}`] = el; };
@@ -350,7 +350,7 @@ export function GradebookPage({ q = {} }) {
               else if (ev.key === 'ArrowUp') { ev.preventDefault(); ev.target.blur(); move(ri, ci, -1, 0); }
               else if (ev.key === 'Escape') { setEdit(o => { const n = { ...o }; delete n[k]; return n; }); }
             };
-            return html`<td class="gb-c">${taskMode(t) === 'status'
+            return html`<td class=${'gb-c' + (out ? ' out' : '')} title=${out ? 'الطالب غير مسجل في هذا الفصل بتاريخ المهمة (منقول) — ما تكتبه يُحتسب في درجته' : ''}>${taskMode(t) === 'status'
               ? html`<select class=${'gb-in st-' + (ex?.status || '')} ref=${ref} value=${ex?.status || ''} onFocus=${onFocus} onBlur=${() => setFocusHL(null)} onKeyDown=${ev => { if (ev.key === 'Enter') { ev.preventDefault(); move(ri, ci, 1, 0); } }}
                   onChange=${ev => setResult(t, sid, ev.target.value ? { status: ev.target.value, score: null } : { clear: true }, ex)}><option value="">—</option>${Object.entries(HW_STATUS).map(([s, l]) => html`<option value=${s}>${l}</option>`)}</select>`
               : html`<input class=${'gb-in' + (p?.error ? ' bad' : ex?.status === 'excused' ? ' exc' : '')} ref=${ref} inputmode="decimal" value=${v} placeholder="—"
