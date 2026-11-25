@@ -31,6 +31,7 @@ export function GradesPage({ q = {} }) {
   const cls = classes(); const w = workspace();
   const [cid, setCid] = useState(q.class || cls[0]?.id || '');
   const [term, setTerm0] = useState(+q.term || currentTerm(w, todayISO()));
+  const [showLeft, setShowLeft] = useState(false);
   const [pid, setPid] = useState(q.p !== undefined ? (q.p || null) : defaultPeriod(w, +q.term || currentTerm(w, todayISO()), todayISO()));
   const setTerm = t => { setTerm0(t); setPid(defaultPeriod(w, t, todayISO())); };
   const periods = evalPeriods(w, term);
@@ -41,7 +42,9 @@ export function GradesPage({ q = {} }) {
   if (!cls.length) return html`<div class="page"><div class="card"><${Empty} icon="grades" title="لا توجد فصول بعد" /></div></div>`;
   const r = termRange(w, term);
   const scheme = c ? schemeFor(c.grade, term) : null;
-  const rows = c && r ? classGradeRows(c.id, term, pidOk) : [];
+  const allRows = c && r ? classGradeRows(c.id, term, pidOk) : [];
+  const leftN = allRows.filter(x => !x.active).length;
+  const rows = showLeft ? allRows : allRows.filter(x => x.active);
   const lock = c ? lockFor(c.id, term, pidOk) : null;
   const snap = lock ? new Map(lock.snapshot.students.map(s => [s.student_id, s])) : null;
   const incomplete = rows.filter(x => x.active && !x.g.complete).length;
@@ -81,7 +84,7 @@ export function GradesPage({ q = {} }) {
         ${lock ? html`<${Btn} cls="danger-soft" onClick=${unlock}>فك الاعتماد</${Btn}>` : html`<${Btn} cls="primary" onClick=${approve}><${Icon} name="check" /> اعتماد ${pidOk ? rng.short : 'درجات الفصل'}</${Btn}>`}` : null}</div></div>
     <div class="row" style="margin-bottom:14px"><select style="max-width:240px" value=${cid} onChange=${e => setCid(e.target.value)}>${cls.map(c => html`<option value=${c.id}>${className(c)}</option>`)}</select>
       <div class="chips">${[1, 2].map(t => html`<button class=${'chip' + (term === t ? ' on' : '')} onClick=${() => setTerm(t)}>الفصل الدراسي ${t === 1 ? 'الأول' : 'الثاني'}</button>`)}</div>
-      <a class="btn sm ghost" href="#/settings/grading">توزيع الدرجات</a><a class="btn sm soft" href=${`#/gradebook?class=${cid}&term=${term}`}>إدخال درجات الواجبات والاختبارات</a><a class="btn sm ghost" href=${`#/analytics?class=${cid}&term=${term}`}>تحليل الدرجات</a></div>
+      <a class="btn sm ghost" href="#/settings/grading">توزيع الدرجات</a><a class="btn sm soft" href=${`#/gradebook?class=${cid}&term=${term}`}>إدخال درجات الواجبات والاختبارات</a><a class="btn sm ghost" href=${`#/analytics?class=${cid}&term=${term}`}>تحليل الدرجات</a>${leftN ? html`<label class="check small" style="margin-inline-start:8px"><input type="checkbox" checked=${showLeft} onChange=${ev => setShowLeft(ev.target.checked)} /> إظهار المنقولين والمنسحبين (${leftN})</label>` : null}</div>
     ${periods.length ? html`<div class="row" style="margin:-4px 0 14px"><span class="muted small">فترة التقويم:</span><div class="chips">${periods.map(p => html`<button class=${'chip' + (pidOk === p.id ? ' on' : '')} onClick=${() => setPid(p.id)}>${p.label}${p.cumulative ? ' (تراكمي)' : ''}</button>`)}<button class=${'chip' + (!pidOk ? ' on' : '')} onClick=${() => setPid(null)}>الفصل كاملاً</button></div><a class="small" href="#/settings/calendar">ضبط الفترات</a></div>` : null}
     ${rng && periods.length ? html`<div class="info small" style="margin-bottom:12px">«${rng.short}»: يُحتسب من ${fmtDate(rng.start)} إلى ${fmtDate(rng.end)}${rng.cumulative ? ' (تراكمي من بداية الفصل الدراسي)' : ''}. هدف المشاركة يُقسَّم بنسبة الحصص التي حضرها الطالب في هذه المدة.</div>` : null}
     ${!r ? html`<div class="notice">حدد تاريخ بداية ونهاية الفصل الدراسي من الإعدادات ← التقويم.</div>` : null}

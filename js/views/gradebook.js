@@ -62,17 +62,21 @@ const gridHandlers = {
 const setFocusHL = el => { HL.focus = cellPos(el?.closest('td')); hlStyle(); };
 
 // ---------- البيانات ----------
-function sheetData(cid, term, group) {
+function sheetData(cid, term, group, showLeft = false) {
   const w = workspace(); const r = termRange(w, term);
   if (!r) return { r: null, tasks: [], rows: [], res: new Map() };
   const kinds = GROUPS[group]?.kinds;
   const tasks = ws('tasks', t => !t.deleted && (t.class_ids || []).includes(cid) && t.date >= r.start && t.date <= r.end && (!kinds || kinds.includes(t.kind)) && t.kind !== 'final')
     .sort((a, b) => a.date.localeCompare(b.date) || (a.makeup_of ? 1 : 0) - (b.makeup_of ? 1 : 0) || (a.created_at || '').localeCompare(b.created_at || ''));
   const end = r.end < todayISO() ? r.end : todayISO();
-  const rows = roster(cid, end, { includeLeft: true }).filter(x => enrollmentsOf(x.student.id).some(en => en.class_id === cid && en.start_date <= r.end && (!en.end_date || en.end_date >= r.start)));
+  const all0 = roster(cid, end, { includeLeft: true }).filter(x => enrollmentsOf(x.student.id).some(en => en.class_id === cid && en.start_date <= r.end && (!en.end_date || en.end_date >= r.start)));
+  // المنقولون والمنسحبون من الفصل لا يظهرون في كشف الرصد (إلا عند طلبهم)
+  const current = new Set(roster(cid, end).map(x => x.student.id));
+  const rows = showLeft ? all0 : all0.filter(x => current.has(x.student.id));
+  const hidden = all0.filter(x => !current.has(x.student.id));
   const ids = new Set(tasks.map(t => t.id));
   const res = new Map(all('task_results', x => ids.has(x.task_id) && !x.deleted).map(x => [`${x.task_id}|${x.student_id}`, x]));
-  return { r, tasks, rows, res };
+  return { r, tasks, rows, res, hidden };
 }
 // أعمدة الدرجة المحتسبة المرتبطة بالمجموعة المعروضة
 function summaryCols(group, cid, term) {
@@ -290,10 +294,11 @@ export function GradebookPage({ q = {} }) {
   const [term, setTerm] = useState(+q.term || currentTerm(w, todayISO()) || 1);
   const [group, setGroup] = useState(GROUPS[q.g] ? q.g : 'all');
   const [edit, setEdit] = useState({});
+  const [showLeft, setShowLeft] = useState(false);
   const inputs = useRef({});
   useEffect(() => () => { HL.hover = HL.focus = null; hlStyle(); }, []);
   if (!cls.length) return html`<div class="page"><${Empty} icon="users" title="أضف فصلاً أولاً" /></div>`;
-  const data = sheetData(cid, term, group); const { r, tasks, rows, res } = data;
+  const data = sheetData(cid, term, group, showLeft); const { r, tasks, rows, res, hidden } = data;
   const sums = summaryCols(group, cid, term);
   const today = todayISO();
   const add = async () => {
@@ -324,6 +329,7 @@ export function GradebookPage({ q = {} }) {
       <div class="chips">${[1, 2].map(t => html`<button class=${'chip' + (term === t ? ' on' : '')} onClick=${() => setTerm(t)}>${TERM_LABEL[t]}</button>`)}</div>
       <span class="grow"></span>
       <div class="chips">${Object.entries(GROUPS).map(([k, g]) => html`<button class=${'chip' + (group === k ? ' on' : '')} onClick=${() => setGroup(k)}>${g.label}</button>`)}</div></div>
+      ${hidden?.length ? html`<label class="check small" style="margin-top:8px" title=${hidden.map(x => x.student.full_name).join('، ')}><input type="checkbox" checked=${showLeft} onChange=${ev => setShowLeft(ev.target.checked)} /> إظهار المنقولين والمنسحبين من الفصل (${hidden.length}) — مخفيون من الكشف وملف Excel والطباعة</label>` : null}
       <p class="muted small" style="margin:8px 0 0">اكتب الدرجة واضغط Enter للطالب التالي (الأسهم للتنقل). «ع» = معذور. زر <b>⇣ تعبئة</b> في رأس العمود يرصد الدرجة نفسها لكل الطلاب. الأعمدة الملونة في الآخر = الدرجة المحتسبة في الحساب النهائي${sums.some(s => s.key === 'monthly') ? '، واختبارات الفترة تُحتسب بمتوسطها' : ''}.</p></div>
     <${SchemeFix} cid=${cid} term=${term} />
     ${!r ? html`<div class="notice">حدد تواريخ الفصل الدراسي من الإعدادات ← التقويم.</div>` : !tasks.length ? html`<div class="card"><${Empty} icon="tasks" title=${'لا توجد ' + (group === 'all' ? 'مهام' : GROUPS[group].label) + ' في ' + TERM_LABEL[term]}>

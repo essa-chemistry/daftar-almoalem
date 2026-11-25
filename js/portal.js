@@ -50,7 +50,7 @@ export async function publishSnapshots() {
     const ranges = evalPeriods(w, term).length ? ps.map(p => evalRange(w, term, p.id)) : [evalRange(w, term, null)];
     for (const rg of ranges) {
       const lock = lockFor(c.id, term, rg.pid);
-      for (const x of classGradeRows(c.id, term, rg.pid)) {
+      for (const x of classGradeRows(c.id, term, rg.pid).filter(x => x.active)) { // المنقول تُنشر درجته في فصله الحالي فقط
         const result = { ...snapshotOf(x, lock), label: rg.label, start: rg.start, end: rg.end };
         const k = `${x.student.id}|${c.id}|${term}|${rg.pid || ''}`; keep.add(k); const old = existing.get(k);
         if (old && JSON.stringify(old.result) === JSON.stringify(result)) continue;
