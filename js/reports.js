@@ -1,6 +1,6 @@
 // التقارير المنسقة (تُطبع أو تُحفظ PDF من نافذة الطباعة): تقرير حضور الحصة، وتقرير حضور فترة
 import { get, ws, all, workspace, className, classes, privateOf, roster, findSession, sessionAttendance, sessionEvents, enrollmentsOf, isEnrolledOn } from './store.js';
-import { escapeHTML as e, fmtDate, DAY_NAMES, dow, normAr } from './utils.js';
+import { escapeHTML as e, fmtDate, fmtDateLong, DAY_NAMES, dow, normAr } from './utils.js';
 import { formatName } from './display.js';
 import { fmtH } from './plan.js';
 import { NOTE_KINDS } from './defaults.js';
@@ -16,24 +16,66 @@ export const ST = {
   escaped: { label: 'هارب', cls: 'esc', ic: 'M13 4a1.5 1.5 0 1 0 0 .1M10 20l2-6 3 3v4M7 12l3-4 4 1 3 3' },
   absent_excused: { label: 'غائب بعذر', cls: 'exc', ic: 'M8 7h8M8 11h8M8 15h5M6 3h12v18H6z' },
   permitted: { label: 'مستأذن', cls: 'perm', ic: 'M16 11V7a4 4 0 0 0-8 0v4M6 11h12v9H6z' },
+  admin: { label: 'مراجع للإدارة', cls: 'adm', ic: 'M3 21h18M5 21V8l7-5 7 5v13M9 21v-6h6v6' },
 };
-const ORDER = ['present', 'late', 'permitted', 'escaped', 'absent_excused', 'absent_unexcused'];
+const ORDER = ['present', 'late', 'permitted', 'admin', 'escaped', 'absent_excused', 'absent_unexcused'];
+// حالات «خارج الصف»: الطالب حاضر في سجل الحضور (لا تُحسب غياباً في الدرجات) لكنه ليس داخل الفصل الآن
+export const OUT = { permitted: 'مستأذن', admin: 'مراجع للإدارة', escaped: 'هارب' };
+export const OUT_PLURAL = { permitted: 'المستأذنون', admin: 'المراجعون للإدارة', escaped: 'الهاربون' };
 const svg = d => `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="${d}"/></svg>`;
 const g = iso => iso.split('-').reverse().join('/');
 // نوع الحدث: هروب أو استئذان (حسب الاسم أو النوع النظامي)
-const evKind = t => { if (!t) return null; const n = normAr(t.name || ''); if (t.sys === 'escape' || /هروب|هارب/.test(n)) return 'escaped'; if (t.sys === 'permission' || /مستاذن|استئذان|استيذان/.test(n)) return 'permitted'; return null; };
+export const evKind = t => { if (!t) return null; const n = normAr(t.name || ''); if (t.sys === 'escape' || /هروب|هارب/.test(n)) return 'escaped'; if (t.sys === 'permission' || /مستاذن|استئذان|استيذان/.test(n)) return 'permitted'; if (t.sys === 'admin' || /اداره|الوكيل|المرشد/.test(n)) return 'admin'; return null; };
+
+// هل الطالب خارج الصف في هذه الحصة؟ من زر الحضور (a.out) أو من حدث (استئذان/هروب/مراجعة الإدارة) — الأحدث يغلب، و«عاد للصف» يلغي ما قبله
+export function outState(a, evsOfStudent = []) {
+  if (a?.status?.startsWith('absent')) return null;
+  const ev = evsOfStudent.filter(e => !e.voided && !e.deleted).map(e => ({ k: evKind(get('event_types', e.type_id)), at: e.created_at || '' })).filter(o => o.k).sort((x, y) => y.at.localeCompare(x.at))[0] || null;
+  const ao = a?.out; const aat = a?.out_at || '';
+  if (ao && ao !== 'back') return ev && ev.at > aat ? ev : { k: ao, at: aat };
+  if (ao === 'back') return ev && ev.at > aat ? ev : null;
+  return ev;
+}
 
 // حالة كل طالب في حصة
 export function sessionStatuses(s) {
   const att = sessionAttendance(s.id); const evs = sessionEvents(s.id);
   const out = new Map();
   for (const x of roster(s.class_id, s.date)) {
-    const sid = x.student.id; let st = att.get(sid)?.status || 'present';
-    const k = evs.filter(ev => ev.student_id === sid).map(ev => evKind(get('event_types', ev.type_id))).find(Boolean);
-    if (k && !st.startsWith('absent')) st = k;
-    out.set(sid, { x, st });
+    const sid = x.student.id; const a = att.get(sid); let st = a?.status || 'present';
+    const o = outState(a, evs.filter(ev => ev.student_id === sid));
+    if (o) st = o.k;
+    out.set(sid, { x, st, at: o?.at || '' });
   }
   return out;
+}
+
+const hm = iso => { if (!iso) return ''; const d = new Date(iso); return isNaN(d) ? '' : d.toLocaleTimeString('ar-SA-u-nu-latn', { hour: 'numeric', minute: '2-digit' }); };
+// أسماء الغائبين ومن هم خارج الصف (للمشرف): مجموعات + نص جاهز للنسخ
+export function absentees(sessionId, { nameFmt = 4, withLate = false } = {}) {
+  const s = get('sessions', sessionId); if (!s) return null;
+  const rows = [...sessionStatuses(s).values()];
+  const keys = ['absent_unexcused', 'absent_excused', 'permitted', 'admin', 'escaped', ...(withLate ? ['late'] : [])];
+  const TITLES = { absent_unexcused: 'الغائبون', absent_excused: 'الغائبون بعذر', late: 'المتأخرون', ...OUT_PLURAL };
+  const groups = keys.map(k => ({ k, title: TITLES[k], items: rows.filter(r => r.st === k).sort((a, b) => (+a.x.student.seat_no || 999) - (+b.x.student.seat_no || 999)).map(r => ({ name: formatName(r.x.student.full_name, nameFmt), at: hm(r.at), id: r.x.student.id })) })).filter(g => g.items.length);
+  const total = rows.length; const inRoom = rows.filter(r => r.st === 'present' || r.st === 'late').length;
+  const away = rows.filter(r => !['present', 'late'].includes(r.st)).length;
+  const c = get('classes', s.class_id);
+  const head = `${className(c)} — ${fmtDateLong(s.date, 'h')}${s.period ? ` — الحصة ${s.period}` : ''}`;
+  const text = [head, `عدد الطلاب: ${total} • الموجودون في الصف: ${inRoom} • خارج الصف: ${away}`, '',
+    ...(groups.length ? groups.flatMap(g => [`${g.title} (${g.items.length}):`, ...g.items.map((it, i) => `${i + 1}. ${it.name}${it.at && ['permitted', 'admin', 'escaped'].includes(g.k) ? ` (${it.at})` : ''}`), '']) : ['لا يوجد غائبون — الجميع في الصف ✓'])].join('\n').trim();
+  return { s, c, head, total, inRoom, away, groups, text };
+}
+export function absenteesReport(sessionId, opt = {}) {
+  const A = absentees(sessionId, opt); if (!A) return '';
+  const id = workspace()?.identity || {}; const s = A.s;
+  let n = 0;
+  return `<section class="pr-page rp-page">${banner('كشف الغائبين والخارجين من الصف')}
+    ${info([['الصف', e(className(A.c))], ['المادة', e(id.subject || '')], ['التاريخ', `${fmtH(s.date)}هـ <small>${DAY_NAMES[dow(s.date)]} ${g(s.date)}</small>`], ['الحصة', s.period ? `الحصة ${s.period}` : 'حصة إضافية']])}
+    <div class="rp-sec"><h2>الملخص</h2><span class="rp-pill">عدد الطلاب: ${A.total} • في الصف: ${A.inRoom} • خارج الصف: ${A.away}</span></div>
+    <table class="rp-tbl"><thead><tr><th style="width:12mm">#</th><th>اسم الطالب</th><th style="width:42mm">الحالة</th><th style="width:24mm">الوقت</th></tr></thead>
+    <tbody>${A.groups.flatMap(gr => gr.items.map(it => `<tr><td>${++n}</td><td class="nm">${e(it.name)}</td><td><span class="rp-chip ${ST[gr.k].cls}">${svg(ST[gr.k].ic)} ${ST[gr.k].label}</span></td><td>${['permitted', 'admin', 'escaped'].includes(gr.k) ? e(it.at) : ''}</td></tr>`)).join('') || '<tr><td colspan="4">لا يوجد غائبون — الجميع في الصف</td></tr>'}</tbody></table>
+    ${sign()}</section>`;
 }
 
 function banner(title) {
@@ -56,7 +98,7 @@ export function attendanceReport({ sessionId = null, classId = null, date = null
   return `<section class="pr-page rp-page">${banner('كشف حضور الطلاب اليومي')}
     ${info([['الصف', e(className(c))], ['المادة', e(id.subject || '')], ['التاريخ', `${fmtH(s.date)}هـ <small>${DAY_NAMES[dow(s.date)]} ${g(s.date)}</small>`], ['الحصة', s.period ? `الحصة ${s.period}` : 'حصة إضافية']])}
     <div class="rp-sec"><h2>ملخص الحضور والغياب</h2><span class="rp-pill">عدد الطلاب: ${rows.length}</span></div>
-    ${cards(counts, ['present', 'absent_unexcused', 'late', 'escaped', 'absent_excused', 'permitted'])}
+    ${cards(counts, ['present', 'absent_unexcused', 'late', 'escaped', 'absent_excused', 'permitted', 'admin'])}
     <div class="rp-sec"><h2>سجل الحضور</h2></div>
     <table class="rp-tbl"><thead><tr><th style="width:12mm">#</th><th>اسم الطالب</th><th style="width:38mm">حالة الحضور</th></tr></thead>
     <tbody>${sorted.map((r, i) => `<tr><td>${i + 1}</td><td class="nm">${e(formatName(r.x.student.full_name, nameFmt))}</td><td><span class="rp-chip ${ST[r.st].cls}">${svg(ST[r.st].ic)} ${ST[r.st].label}</span></td></tr>`).join('')}</tbody></table>
@@ -79,13 +121,13 @@ export function periodAttendanceReport({ classId, from, to, nameFmt = 'full', or
   return `<section class="pr-page rp-page">${banner('تقرير حضور الطلاب لفترة')}
     ${info([['الصف', e(className(c))], ['المادة', e(id.subject || '')], ['من', `${fmtH(from)}هـ <small>${g(from)}</small>`], ['إلى', `${fmtH(to)}هـ <small>${g(to)}</small>`]])}
     <div class="rp-sec"><h2>ملخص الفترة</h2><span class="rp-pill">${sess.length} حصة • ${rows.length} طالب</span></div>
-    ${cards(tot, ['present', 'absent_unexcused', 'late', 'escaped', 'absent_excused', 'permitted'])}
+    ${cards(tot, ['present', 'absent_unexcused', 'late', 'escaped', 'absent_excused', 'permitted', 'admin'])}
     <div class="rp-sec"><h2>تفصيل الطلاب</h2></div>
-    <table class="rp-tbl"><thead><tr><th style="width:9mm">#</th><th>اسم الطالب</th><th>حضور</th><th>غياب</th><th>بعذر</th><th>تأخر</th><th>هروب</th><th>استئذان</th><th style="width:30mm">نسبة الحضور</th></tr></thead>
+    <table class="rp-tbl"><thead><tr><th style="width:9mm">#</th><th>اسم الطالب</th><th>حضور</th><th>غياب</th><th>بعذر</th><th>تأخر</th><th>هروب</th><th>استئذان</th><th>إدارة</th><th style="width:30mm">نسبة الحضور</th></tr></thead>
     <tbody>${rows.map((r, i) => { const p = pct(r); return `<tr><td>${i + 1}</td><td class="nm">${e(formatName(r.x.student.full_name, nameFmt))}</td>
-      <td>${(r.present || 0) + (r.late || 0) + (r.permitted || 0)}</td><td class="${r.absent_unexcused ? 'b' : ''}">${r.absent_unexcused || 0}</td><td>${r.absent_excused || 0}</td><td>${r.late || 0}</td><td class="${r.escaped ? 'b' : ''}">${r.escaped || 0}</td><td>${r.permitted || 0}</td>
-      <td><div class="rp-bar ${p < 75 ? 'bad' : p < 90 ? 'warn' : 'ok'}"><i style="width:${p}%"></i><b>${p}%</b></div></td></tr>`; }).join('') || '<tr><td colspan="9">لا توجد حصص مسجلة في هذه الفترة</td></tr>'}</tbody></table>
-    <div class="rp-note">الحضور يشمل المتأخر والمستأذن. نسبة الحضور = (الحصص − الغياب بنوعيه − الهروب) ÷ حصص الطالب. طُبع في ${e(fmtDate(new Date().toISOString().slice(0, 10)))}.</div>
+      <td>${(r.present || 0) + (r.late || 0) + (r.permitted || 0) + (r.admin || 0)}</td><td class="${r.absent_unexcused ? 'b' : ''}">${r.absent_unexcused || 0}</td><td>${r.absent_excused || 0}</td><td>${r.late || 0}</td><td class="${r.escaped ? 'b' : ''}">${r.escaped || 0}</td><td>${r.permitted || 0}</td><td>${r.admin || 0}</td>
+      <td><div class="rp-bar ${p < 75 ? 'bad' : p < 90 ? 'warn' : 'ok'}"><i style="width:${p}%"></i><b>${p}%</b></div></td></tr>`; }).join('') || '<tr><td colspan="10">لا توجد حصص مسجلة في هذه الفترة</td></tr>'}</tbody></table>
+    <div class="rp-note">الحضور يشمل المتأخر والمستأذن والمراجع للإدارة. نسبة الحضور = (الحصص − الغياب بنوعيه − الهروب) ÷ حصص الطالب. طُبع في ${e(fmtDate(new Date().toISOString().slice(0, 10)))}.</div>
     ${sign()}</section>`;
 }
 

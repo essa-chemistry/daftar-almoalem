@@ -140,9 +140,24 @@ export async function openSession({ classId, date = todayISO(), period = null, m
 }
 export async function setAttendance(session, studentId, status, late_minutes = null) {
   const cur = sessionAttendance(session.id).get(studentId);
-  if (cur) return patch('attendance', cur.id, { status, late_minutes });
+  if (cur) return patch('attendance', cur.id, { status, late_minutes, ...(cur.out && cur.out !== 'back' ? { out: 'back', out_at: new Date().toISOString() } : {}) });
   if (status === 'present') return null;
   return save('attendance', { session_id: session.id, student_id: studentId, class_id: session.class_id, date: session.date, status, late_minutes });
+}
+// حالة الطالب في الحصة بما فيها «خارج الصف»: permitted (مستأذن) و admin (مراجع للإدارة)
+// الخارج من الصف يبقى «حاضراً» في سجل الحضور فلا يُحسب غياباً في الدرجات، لكنه لا يُعدّ ضمن الموجودين ولا يُختار عشوائياً
+export async function setPresence(session, studentId, key, { late_minutes = null, wasOut = false } = {}) {
+  const cur = sessionAttendance(session.id).get(studentId);
+  const now = new Date().toISOString();
+  if (key === 'permitted' || key === 'admin') {
+    const ch = { status: cur?.status === 'late' ? 'late' : 'present', out: key, out_at: now };
+    return cur ? patch('attendance', cur.id, ch) : save('attendance', { session_id: session.id, student_id: studentId, class_id: session.class_id, date: session.date, late_minutes: null, ...ch });
+  }
+  const back = wasOut || (cur?.out && cur.out !== 'back');
+  const ch = { status: key, late_minutes: key === 'late' ? late_minutes : null, ...(back ? { out: 'back', out_at: now } : {}) };
+  if (cur) return patch('attendance', cur.id, ch);
+  if (key === 'present' && !back) return null;
+  return save('attendance', { session_id: session.id, student_id: studentId, class_id: session.class_id, date: session.date, ...ch });
 }
 export function addEvent(session, studentId, typeId, extra = {}) {
   return save('events', { session_id: session?.id || null, class_id: session?.class_id || extra.class_id, student_id: studentId, type_id: typeId, date: session?.date || todayISO(), voided: false, ...extra });

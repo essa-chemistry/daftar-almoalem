@@ -2,7 +2,7 @@
 import { html, render, useState, useEffect, useRef, useMemo } from '../lib.js';
 import { S, get, ws, all, save, patch, purge, workspace, calCtx, findSession, roster, className, sessionAttendance, sessionEvents, eventTypes, typeBySys, privateOf } from '../store.js';
 import { useStore, Icon, Avatar, Btn, openModal, ModalHead, toast, formDialog, confirmDialog, go, useLongPress, Empty } from '../ui.js';
-import { setAttendance, addEvent, voidEvent, openSession, deleteSession, sessionContents } from '../ops.js';
+import { setAttendance, setPresence, addEvent, voidEvent, openSession, deleteSession, sessionContents } from '../ops.js';
 import { choose } from '../picker.js';
 import { periodInfo, termOf, meetingsOn, isHeldStatus } from '../calendar.js';
 import { plannedFor, progress, units as planUnits, planPositions, unitIndexOf } from '../plan.js';
@@ -13,12 +13,15 @@ import { todayISO, nowMinutes, parseHM, fmtDateLong, shortName, normAr, fmtNum }
 import { HW_STATUS, taskMode } from '../grading.js';
 import { dispCfg, formatName, sortRows, groupByLetter, openDisplayDialog } from '../display.js';
 import { photoOf } from '../store.js';
-import { attendanceReport } from '../reports.js';
+import { attendanceReport, outState, evKind, OUT, absentees, absenteesReport } from '../reports.js';
+import { NAME_FMT } from '../display.js';
 import { MemoBanner } from './memos.js';
 import { NOTE_KINDS } from '../defaults.js';
 
-const ATT_NEXT = { present: 'absent_unexcused', absent_unexcused: 'absent_excused', absent_excused: 'late', late: 'present' };
-const ATT_LABEL = { present: 'حاضر', late: 'متأخر', absent_excused: 'غائب بعذر', absent_unexcused: 'غائب بدون عذر' };
+const ATT_NEXT = { present: 'absent_unexcused', absent_unexcused: 'absent_excused', absent_excused: 'late', late: 'permitted', permitted: 'admin', admin: 'present', escaped: 'present' };
+const ATT_LABEL = { present: 'حاضر', late: 'متأخر', permitted: 'مستأذن', admin: 'مراجع للإدارة', absent_excused: 'غائب بعذر', absent_unexcused: 'غائب بدون عذر', escaped: 'هارب' };
+const ST_MARK = { late: ['ت', 'neg'], absent_excused: ['ع', 'neu'], absent_unexcused: ['غ', 'neg'], permitted: ['س', 'out'], admin: ['د', 'out'], escaped: ['هـ', 'neg'] };
+const isOutKey = k => k === 'permitted' || k === 'admin' || k === 'escaped';
 const undoStacks = new Map(); // سجل التراجع لكل حصة (يبقى أثناء التنقل)
 
 function useSessionData(id) {
@@ -28,9 +31,13 @@ function useSessionData(id) {
   const list = roster(s.class_id, s.date);
   const att = sessionAttendance(s.id);
   const evs = sessionEvents(s.id);
+  const evBy = new Map(); for (const e of evs) { if (!evBy.has(e.student_id)) evBy.set(e.student_id, []); evBy.get(e.student_id).push(e); }
   const statusOf = sid => att.get(sid)?.status || 'present';
-  const present = list.filter(x => !statusOf(x.student.id).startsWith('absent')).map(x => x.student.id);
-  return { s, cls, list, att, evs, statusOf, present };
+  const outOf = sid => outState(att.get(sid), evBy.get(sid) || []);
+  // الحالة المعروضة: حاضر/متأخر/غائب… أو خارج الصف (مستأذن، مراجع للإدارة، هارب)
+  const keyOf = sid => outOf(sid)?.k || statusOf(sid);
+  const present = list.filter(x => !statusOf(x.student.id).startsWith('absent') && !outOf(x.student.id)).map(x => x.student.id);
+  return { s, cls, list, att, evs, statusOf, outOf, keyOf, present };
 }
 
 export function SessionPage({ id }) {
@@ -51,11 +58,12 @@ export function SessionPage({ id }) {
     window.addEventListener('keydown', onKey); return () => window.removeEventListener('keydown', onKey);
   }, [id]);
   if (!d) return html`<div class="page"><${Empty} title="الحصة غير موجودة"><a class="btn" href="#/today">العودة لليوم</a></${Empty}></div>`;
-  const { s, cls, list, evs, statusOf, present } = d;
+  const { s, cls, list, evs, statusOf, keyOf, present } = d;
   const w = workspace(); const per = periodInfo(w, s.period);
   const remaining = s.date === todayISO() && per ? parseHM(per.end) - nowMinutes() : null;
-  const counts = { present: 0, late: 0, absent_excused: 0, absent_unexcused: 0 };
-  for (const x of list) counts[statusOf(x.student.id)]++;
+  const counts = { present: 0, late: 0, absent_excused: 0, absent_unexcused: 0, permitted: 0, admin: 0, escaped: 0 };
+  for (const x of list) counts[keyOf(x.student.id)]++;
+  const inRoom = counts.present + counts.late; const awayN = list.length - inRoom;
   const dc = dispCfg();
   const shown = sortRows(q ? list.filter(x => normAr(x.student.full_name).includes(normAr(q)) || String(x.student.seat_no) === q) : list, dc.order);
   const exempt = new Set(s.exempt || []);
@@ -63,8 +71,9 @@ export function SessionPage({ id }) {
   // الرصد السريع: كل لمسة = تسجيل الحدث المختار للطالب (والضغط المطوّل يزيل آخر واحد)
   const qType = mode === 'quick' ? (get('event_types', qt) || eventTypes().find(t => t.sys === 'answer_correct') || quickTypes()[0]) : null;
   const quickAdd = async x => {
-    const st0 = statusOf(x.student.id);
+    const st0 = keyOf(x.student.id);
     if (st0.startsWith('absent')) return toast(`${shortName(x.student.full_name)} غائب — لم يُسجَّل`, 'warn', 1800);
+    if (isOutKey(st0)) return toast(`${shortName(x.student.full_name)} خارج الصف (${ATT_LABEL[st0]}) — لم يُسجَّل. أعده «حاضر» من بطاقته`, 'warn', 2600);
     await addEvent(s, x.student.id, qType.id);
     setFlash(x.student.id + '|' + Date.now()); toast(`${qType.icon || ''} ${qType.name} — ${shortName(x.student.full_name)}`, 'ok', 1200);
   };
@@ -77,8 +86,10 @@ export function SessionPage({ id }) {
   const tapTile = async x => {
     if (mode === 'quick') return quickAdd(x);
     if (mode === 'attendance') {
-      const cur = sessionAttendance(s.id).get(x.student.id)?.status || 'present'; // قراءة حديثة لتجنب اللمسات السريعة
-      await setAttendance(s, x.student.id, ATT_NEXT[cur]);
+      const a = sessionAttendance(s.id).get(x.student.id); // قراءة حديثة لتجنب اللمسات السريعة
+      const o = outState(a, sessionEvents(s.id).filter(e => e.student_id === x.student.id));
+      const cur = o?.k || a?.status || 'present';
+      await setPresence(s, x.student.id, ATT_NEXT[cur], { wasOut: !!o });
     } else openStudentSheet(s.id, x.student.id);
   };
   return html`<div class="page">
@@ -87,6 +98,7 @@ export function SessionPage({ id }) {
       <div class="grow"><h1>${className(cls)}</h1><div class="muted small">${fmtDateLong(s.date)} ${s.period ? `• الحصة ${s.period}` : '• حصة يدوية'} ${per ? `(${per.start}–${per.end})` : ''} ${s.status === 'closed' ? html`<span class="badge">منتهية</span>` : null}</div></div>
       ${remaining != null && remaining > 0 && remaining < 120 ? html`<span class=${'timer' + (remaining <= 5 ? ' low' : '')}><${Icon} name="clock" size=${16} /> ${remaining} دقيقة</span>` : null}
       <button class="btn sm ghost" onClick=${() => printHTML(sessionSheet({ classId: s.class_id, date: s.date, period: s.period }))}><${Icon} name="print" size=${16} /> كشف الحصة</button>
+      <button class=${'btn sm ' + (awayN ? 'soft' : 'ghost')} onClick=${() => openAbsentees(s.id)} title="أسماء الغائبين والخارجين من الصف — للنسخ أو الطباعة للمشرف"><${Icon} name="users" size=${16} /> أسماء الغائبين${awayN ? ` (${awayN})` : ''}</button>
       <button class="btn sm ghost" onClick=${() => printHTML(attendanceReport({ sessionId: s.id }))}><${Icon} name="file" size=${16} /> تقرير الحضور</button>
       <button class="btn sm ghost" title="حذف الحصة (إن فُتحت بالخطأ)" onClick=${() => removeSession(s)}><${Icon} name="trash" size=${16} /></button>
       <${Btn} cls="sm deep" onClick=${() => endSession(s.id)}><${Icon} name="stop" size=${16} /> إنهاء الحصة</${Btn}>
@@ -110,23 +122,27 @@ export function SessionPage({ id }) {
       <button class="btn sm deep" onClick=${() => setMode('grid')}>إنهاء الرصد السريع</button>
     </div>` : null}
     <div class="att-strip">
-      <span class="badge pos">حاضر ${counts.present + counts.late}</span>
+      <span class="badge pos" title="الموجودون داخل الفصل الآن (الحاضر + المتأخر)">في الصف ${inRoom} من ${list.length}</span>
       ${counts.late ? html`<span class="badge warn">متأخر ${counts.late}</span>` : null}
-      ${counts.absent_unexcused ? html`<span class="badge neg">غائب بدون عذر ${counts.absent_unexcused}</span>` : null}
-      ${counts.absent_excused ? html`<span class="badge">غائب بعذر ${counts.absent_excused}</span>` : null}
+      ${awayN ? html`<button class="badge-btn" onClick=${() => openAbsentees(s.id)} title="عرض الأسماء">
+        ${counts.absent_unexcused ? html`<span class="badge neg">غائب ${counts.absent_unexcused}</span>` : null}
+        ${counts.absent_excused ? html`<span class="badge">بعذر ${counts.absent_excused}</span>` : null}
+        ${counts.permitted ? html`<span class="badge out">مستأذن ${counts.permitted}</span>` : null}
+        ${counts.admin ? html`<span class="badge out">مراجع للإدارة ${counts.admin}</span>` : null}
+        ${counts.escaped ? html`<span class="badge neg">هارب ${counts.escaped}</span>` : null}</button>` : null}
       <span class="badge pri">أحداث ${evs.length}</span>
       ${evs.length ? (() => { const last = [...evs].sort((a, b) => (b.created_at || '').localeCompare(a.created_at || ''))[0]; const t = get('event_types', last.type_id); const who = get('students', last.student_id);
         return html`<button class="btn sm ghost" title="إزالة آخر ما سُجّل في هذه الحصة" onClick=${async () => { await voidEvent(last.id, 'سُجّل بالخطأ (تراجع من شاشة الحصة)'); toast(`أُزيل: ${t?.name || 'حدث'} — ${shortName(who?.full_name || '')}`, 'ok', 2500); }}><${Icon} name="undo" size=${15} /> إزالة آخر تسجيل: ${t?.name || ''} — ${shortName(who?.full_name || '')}</button>`; })() : null}
-      ${mode === 'attendance' ? html`<span class="info small" style="padding:3px 10px">وضع الحضور: كل لمسة تغيّر الحالة (حاضر ← غائب بدون عذر ← بعذر ← متأخر)</span>` : null}
+      ${mode === 'attendance' ? html`<span class="info small" style="padding:3px 10px">وضع الحضور: كل لمسة تغيّر الحالة (حاضر ← غائب ← بعذر ← متأخر ← مستأذن ← مراجع للإدارة ← حاضر)</span>` : null}
       <span class="grow"></span>
       ${seatMapOf(cls) ? html`<div class="chips"><button class=${'chip' + (layout === 'grid' ? ' on' : '')} onClick=${() => { setLayout('grid'); try { localStorage.setItem('daftar-layout', 'grid'); } catch { } }}>شبكة</button><button class=${'chip' + (layout === 'seats' ? ' on' : '')} onClick=${() => { setLayout('seats'); try { localStorage.setItem('daftar-layout', 'seats'); } catch { } }}>المقاعد</button></div>` : null}
       <button class="btn sm" onClick=${openDisplayDialog} title="صيغة الاسم، الصورة، الترتيب"><${Icon} name="settings" size=${16} /> ترتيب وعرض</button>
       <div class="search" style="min-width:180px"><${Icon} name="search" size=${18} /><input placeholder="بحث بالاسم أو الرقم" value=${q} onInput=${e => setQ(e.target.value)} /></div>
     </div>
     ${mode === 'homework' ? html`<${HomeworkMode} s=${s} list=${list} statusOf=${statusOf} />` : html`
-    ${layout === 'seats' && seatMapOf(cls) && !q ? html`<${SeatGrid} c=${cls} list=${list} renderTile=${x => html`<${Tile} key=${x.student.id} x=${x} st=${statusOf(x.student.id)} evs=${evs.filter(e => e.student_id === x.student.id)} exempt=${exempt.has(x.student.id)} onTap=${() => tapTile(x)} onLong=${() => longTile(x)} flash=${flash?.startsWith(x.student.id)} qn=${qType ? evs.filter(e => e.student_id === x.student.id && e.type_id === qType.id).length : 0} />`} />`
+    ${layout === 'seats' && seatMapOf(cls) && !q ? html`<${SeatGrid} c=${cls} list=${list} renderTile=${x => html`<${Tile} key=${x.student.id} x=${x} st=${keyOf(x.student.id)} evs=${evs.filter(e => e.student_id === x.student.id)} exempt=${exempt.has(x.student.id)} onTap=${() => tapTile(x)} onLong=${() => longTile(x)} flash=${flash?.startsWith(x.student.id)} qn=${qType ? evs.filter(e => e.student_id === x.student.id && e.type_id === qType.id).length : 0} />`} />`
     : (() => {
-      const tile = x => html`<${Tile} key=${x.student.id} x=${x} st=${statusOf(x.student.id)} evs=${evs.filter(e => e.student_id === x.student.id)} exempt=${exempt.has(x.student.id)} onTap=${() => tapTile(x)} onLong=${() => longTile(x)} flash=${flash?.startsWith(x.student.id)} qn=${qType ? evs.filter(e => e.student_id === x.student.id && e.type_id === qType.id).length : 0} />`;
+      const tile = x => html`<${Tile} key=${x.student.id} x=${x} st=${keyOf(x.student.id)} evs=${evs.filter(e => e.student_id === x.student.id)} exempt=${exempt.has(x.student.id)} onTap=${() => tapTile(x)} onLong=${() => longTile(x)} flash=${flash?.startsWith(x.student.id)} qn=${qType ? evs.filter(e => e.student_id === x.student.id && e.type_id === qType.id).length : 0} />`;
       if (dc.order === 'letters') {
         const gs = groupByLetter(shown);
         return dc.flow === 'col'
@@ -142,14 +158,14 @@ export function SessionPage({ id }) {
 function Tile({ x, st, evs, exempt, onTap, onLong, flash = false, qn = 0 }) {
   const lp = useLongPress(onLong, onTap);
   const pv = privateOf(x.student.id);
-  const marks = evs.map(e => { const t = get('event_types', e.type_id); return t ? { code: t.code || t.icon, v: t.valence, id: e.id } : null; }).filter(Boolean);
+  const marks = evs.map(e => { const t = get('event_types', e.type_id); return t && !(isOutKey(st) && evKind(t) === st) ? { code: t.code || t.icon, v: t.valence, id: e.id } : null; }).filter(Boolean);
   const am = dispCfg().avatar; const noav = am === 'none' || (am === 'photo' && !photoOf(x.student.id));
-  const cls = 'stile' + (st.startsWith('absent') ? ' absent' : st === 'late' ? ' late' : '') + (exempt ? ' exempt' : '') + (noav ? ' noav' : '') + (flash ? ' flash' : '');
+  const cls = 'stile' + (st.startsWith('absent') ? ' absent' : st === 'late' ? ' late' : isOutKey(st) ? ' out' : '') + (exempt ? ' exempt' : '') + (noav ? ' noav' : '') + (flash ? ' flash' : '');
   return html`<div class=${cls} ...${lp} role="button" tabindex="0" onKeyDown=${e => e.key === 'Enter' && onTap()}>
     <span class="seat">${x.student.seat_no || ''}</span>${pv.starred ? html`<span class="star">★</span>` : null}${qn ? html`<span class="qn">${qn}</span>` : null}
     ${noav ? null : html`<${Avatar} student=${x.student} size=${58} health=${true} />`}
     <span class="nm">${formatName(x.student.full_name)}</span>
-    <span class="marks">${st !== 'present' ? html`<span class=${'mk ' + (st === 'absent_excused' ? 'neu' : 'neg')}>${{ late: 'ت', absent_excused: 'ع', absent_unexcused: 'غ' }[st]}</span>` : null}${marks.slice(0, 6).map(m => html`<span class=${'mk ' + m.v}>${m.code}</span>`)}${marks.length > 6 ? html`<span class="mk neu">+${marks.length - 6}</span>` : null}${exempt ? html`<span class="mk neu" title="معفى من الأسئلة اليوم">⊝</span>` : null}</span>
+    <span class="marks">${ST_MARK[st] ? html`<span class=${'mk ' + ST_MARK[st][1]} title=${ATT_LABEL[st]}>${ST_MARK[st][0]}</span>` : null}${marks.slice(0, 6).map(m => html`<span class=${'mk ' + m.v}>${m.code}</span>`)}${marks.length > 6 ? html`<span class="mk neu">+${marks.length - 6}</span>` : null}${exempt ? html`<span class="mk neu" title="معفى من الأسئلة اليوم">⊝</span>` : null}</span>
   </div>`;
 }
 
@@ -171,8 +187,9 @@ function StudentSheet({ sessionId, studentId, close }) {
   useStore();
   const s = get('sessions', sessionId); const st = get('students', studentId);
   if (!s || !st) return null;
-  const a = sessionAttendance(s.id).get(studentId); const status = a?.status || 'present';
+  const a = sessionAttendance(s.id).get(studentId);
   const evs = sessionEvents(s.id).filter(e => e.student_id === studentId);
+  const out = outState(a, evs); const status = out?.k || a?.status || 'present';
   const pv = privateOf(studentId);
   const exempt = (s.exempt || []).includes(studentId);
   const add = async t => {
@@ -188,15 +205,18 @@ function StudentSheet({ sessionId, studentId, close }) {
   const setAtt = async v => {
     if (v === 'late') {
       const r = await formDialog({ title: 'تأخر عن الدخول', fields: [{ name: 'm', label: 'عدد الدقائق (اختياري)', type: 'number', inputmode: 'numeric', value: a?.late_minutes || '' }], okText: 'تسجيل' });
-      if (!r) return; return setAttendance(s, studentId, 'late', r.m ? +r.m : null);
+      if (!r) return; return setPresence(s, studentId, 'late', { late_minutes: r.m ? +r.m : null, wasOut: !!out });
     }
-    return setAttendance(s, studentId, v);
+    await setPresence(s, studentId, v, { wasOut: !!out });
+    if (isOutKey(v)) toast(`${shortName(st.full_name)}: ${ATT_LABEL[v]} — خارج الصف ولا يُحسب غياباً`, 'ok', 2200);
+    else if (out && v === 'present') toast(`${shortName(st.full_name)} عاد للصف`, 'ok', 1800);
   };
   return html`<${ModalHead} title=${html`<span class="row"><${Avatar} student=${st} size=${42} /> <span>${st.full_name}<div class="muted small">رقم ${st.seat_no || '—'}</div></span></span>`} close=${close}>
     <a class="btn sm ghost" href=${'#/student/' + studentId} onClick=${close}>الملف</a></${ModalHead}>
     <div class="modal-body stack">
       ${(pv.health || []).length || pv.health_note ? html`<div class="error small">⚕ تنبيه صحي: ${[...(pv.health || []), pv.health_note].filter(Boolean).join('، ')}</div>` : null}
-      <div><div class="section-title">الحضور</div><div class="att-btns">${['present', 'late', 'absent_excused', 'absent_unexcused'].map(k => html`<${Btn} cls=${status === k ? 'on' : ''} onClick=${() => setAtt(k)}>${ATT_LABEL[k]}${k === 'late' && a?.late_minutes ? ` (${a.late_minutes}د)` : ''}</${Btn}>`)}</div></div>
+      <div><div class="section-title">الحضور</div><div class="att-btns">${['present', 'late', 'permitted', 'admin', 'absent_excused', 'absent_unexcused'].map(k => html`<${Btn} cls=${(status === k ? 'on' : '') + (isOutKey(k) ? ' outk' : '')} onClick=${() => setAtt(k)}>${k === 'present' && out ? 'عاد للصف' : ATT_LABEL[k]}${k === 'late' && a?.late_minutes ? ` (${a.late_minutes}د)` : ''}</${Btn}>`)}</div>
+        ${out ? html`<p class="muted small" style="margin:6px 0 0">خارج الصف: <b>${ATT_LABEL[out.k]}</b>${out.at ? ` منذ ${new Date(out.at).toLocaleTimeString('ar-SA-u-nu-latn', { hour: 'numeric', minute: '2-digit' })}` : ''} — يُعدّ حاضراً في السجل والدرجات، ولا يُحسب ضمن الموجودين ولا يُختار عشوائياً. اضغط «عاد للصف» عند رجوعه.</p>` : null}</div>
       <label class="check"><input type="checkbox" checked=${exempt} onChange=${e => patch('sessions', s.id, { exempt: e.target.checked ? [...(s.exempt || []), studentId] : (s.exempt || []).filter(x => x !== studentId) })} /> إعفاء من الأسئلة اليوم (مريض/متعب) — لا يضر بعدالته</label>
       <div><div class="section-title">تسجيل حدث</div>
         <div class="ev-grid">${quickTypes().map(t => { const mine = evs.filter(e => e.type_id === t.id); return html`<div class="ev-wrap" key=${t.id}><${Btn} cls=${'ev-btn ' + t.valence + (mine.length ? ' has' : '')} onClick=${() => add(t)}><span class="e-ic">${t.icon || t.code}</span><span>${t.name}</span><span class="e-pt">${t.points > 0 ? '+' : ''}${fmtNum(t.points)}</span></${Btn}>
@@ -279,19 +299,56 @@ function endSession(id) {
 }
 function EndDialog({ id, close }) {
   const d = useSessionData(id); if (!d) return null;
-  const { s, list, evs, statusOf } = d;
+  const { s, list, evs, statusOf, keyOf } = d;
   const picks = ws('picks', p => p.session_id === s.id);
-  const c = { present: 0, late: 0, absent_excused: 0, absent_unexcused: 0 };
-  for (const x of list) c[statusOf(x.student.id)]++;
+  const c = { present: 0, late: 0, absent_excused: 0, absent_unexcused: 0, permitted: 0, admin: 0, escaped: 0 };
+  for (const x of list) c[keyOf(x.student.id)]++;
   const posN = evs.filter(e => get('event_types', e.type_id)?.valence === 'pos').length;
-  const nothing = list.filter(x => !statusOf(x.student.id).startsWith('absent') && !evs.some(e => e.student_id === x.student.id) && !picks.some(p => p.student_id === x.student.id));
+  const nothing = list.filter(x => !keyOf(x.student.id).startsWith('absent') && !isOutKey(keyOf(x.student.id)) && !evs.some(e => e.student_id === x.student.id) && !picks.some(p => p.student_id === x.student.id));
   return html`<${ModalHead} title="ملخص الحصة" close=${close} />
     <div class="modal-body stack">
-      <div class="stats"><div class="stat"><b>${c.present + c.late}</b><span>حاضر</span></div><div class="stat"><b>${c.absent_excused + c.absent_unexcused}</b><span>غائب</span></div><div class="stat"><b>${c.late}</b><span>متأخر</span></div><div class="stat"><b>${posN}</b><span>مشاركات إيجابية</span></div></div>
+      <div class="stats"><div class="stat"><b>${c.present + c.late}</b><span>حاضر</span></div><div class="stat"><b>${c.absent_excused + c.absent_unexcused}</b><span>غائب</span></div>${c.permitted + c.admin + c.escaped ? html`<div class="stat"><b>${c.permitted + c.admin + c.escaped}</b><span>خارج الصف</span></div>` : null}<div class="stat"><b>${c.late}</b><span>متأخر</span></div><div class="stat"><b>${posN}</b><span>مشاركات إيجابية</span></div></div>
       ${nothing.length ? html`<div class="notice">لم يُسجَّل شيء لـ ${nothing.length} طالب: ${nothing.map(x => shortName(x.student.full_name)).join('، ')}</div>` : html`<div class="info">سُجّل شيء لكل الطلاب الحاضرين 👏</div>`}
     </div>
     <div class="modal-foot"><button class="btn ghost" onClick=${close}>متابعة الحصة</button>
       <${Btn} cls="primary" onClick=${async () => { await patch('sessions', s.id, { status: 'closed', ended_at: new Date().toISOString() }); close(); toast('انتهت الحصة', 'ok'); go('#/today'); }}>إنهاء الحصة</${Btn}></div>`;
+}
+
+// ---------- أسماء الغائبين (للمشرف): نسخ، مشاركة، طباعة ----------
+export function openAbsentees(sessionId) {
+  openModal(close => html`<${AbsenteesDialog} sessionId=${sessionId} close=${close} />`, { size: 'sm' });
+}
+const lsGet = (k, d) => { try { return localStorage.getItem(k) ?? d; } catch { return d; } };
+const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch { } };
+async function copyText(t) {
+  try { await navigator.clipboard.writeText(t); return true; } catch { }
+  try { const ta = document.createElement('textarea'); ta.value = t; ta.style.position = 'fixed'; ta.style.opacity = '0'; document.body.appendChild(ta); ta.select(); const ok = document.execCommand('copy'); ta.remove(); return ok; } catch { return false; }
+}
+function AbsenteesDialog({ sessionId, close }) {
+  useStore();
+  const [fmt, setFmt] = useState(() => lsGet('daftar-absent-fmt', '4'));
+  const [withLate, setWithLate] = useState(() => lsGet('daftar-absent-late', '') === '1');
+  const nameFmt = fmt === 'full' ? 'full' : +fmt;
+  const A = absentees(sessionId, { nameFmt, withLate }); if (!A) return null;
+  const copy = async () => toast(await copyText(A.text) ? 'نُسخت الأسماء — الصقها في الواتساب أو أي مكان' : 'تعذّر النسخ', 'ok', 2200);
+  const share = async () => { try { await navigator.share({ title: 'أسماء الغائبين', text: A.text }); } catch { } };
+  const CLS = { absent_unexcused: 'neg', absent_excused: '', permitted: 'out', admin: 'out', escaped: 'neg', late: 'warn' };
+  return html`<${ModalHead} title="أسماء الغائبين" close=${close} />
+    <div class="modal-body stack">
+      <div class="muted small">${A.head}</div>
+      <div class="abs-sum"><div><b>${A.total}</b><span>عدد الطلاب</span></div><div class="ok"><b>${A.inRoom}</b><span>في الصف</span></div><div class="bad"><b>${A.away}</b><span>خارج الصف</span></div></div>
+      ${A.groups.length ? A.groups.map(g => html`<div class="abs-grp">
+        <div class="abs-h"><span class=${'badge ' + CLS[g.k]}>${g.title}</span><b>${g.items.length}</b></div>
+        <ol>${g.items.map(it => html`<li key=${it.id}><span>${it.name}</span>${it.at && isOutKey(g.k) ? html`<small class="muted">${it.at}</small>` : null}</li>`)}</ol></div>`)
+        : html`<div class="info">لا يوجد غائبون — الجميع في الصف ✓</div>`}
+      <div class="row wrap" style="gap:6px"><span class="muted small">صيغة الاسم:</span>
+        <div class="chips">${['3', '4', 'full'].map(k => html`<button class=${'chip' + (fmt === k ? ' on' : '')} onClick=${() => { setFmt(k); lsSet('daftar-absent-fmt', k); }}>${NAME_FMT[k === 'full' ? 'full' : +k].split(' (')[0]}</button>`)}</div>
+        <label class="check small"><input type="checkbox" checked=${withLate} onChange=${e => { setWithLate(e.target.checked); lsSet('daftar-absent-late', e.target.checked ? '1' : ''); }} /> إضافة المتأخرين</label></div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn ghost" onClick=${() => printHTML(absenteesReport(sessionId, { nameFmt, withLate }))}><${Icon} name="print" size=${16} /> طباعة</button>
+      ${navigator.share ? html`<button class="btn ghost" onClick=${share}>مشاركة</button>` : null}
+      <button class="btn primary" onClick=${copy}>نسخ الأسماء</button></div>`;
 }
 
 // ---------- الاختيار العشوائي العادل ----------

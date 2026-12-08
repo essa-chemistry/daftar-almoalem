@@ -307,7 +307,8 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: .92rem; }
 .ev-btn .e-ic { font-size: 1.45rem; line-height: 1.2; }
 .ev-btn .e-pt { font-size: .74rem; opacity: .8; }
 .ev-btn.pos { background: var(--pos-bg); color: var(--pos); } .ev-btn.neg { background: var(--neg-bg); color: var(--neg); } .ev-btn.neu { background: var(--neu-bg); color: var(--neu); }
-.att-btns { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.att-btns { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.att-btns .btn.outk:not(.on) { color: var(--out); border-color: color-mix(in srgb, var(--out) 35%, transparent); }
 .att-btns .btn { min-height: 48px; font-size: .86rem; padding: 4px; white-space: normal; line-height: 1.2; }
 .att-btns .btn.on { background: var(--deep); color: #fff; border-color: transparent; }
 @media (max-width: 480px) { .att-btns { grid-template-columns: repeat(2, 1fr); } }
@@ -635,3 +636,21 @@ td.gb-sum b { font-size: .95rem; color: var(--primary-strong); }
 .pg-add:hover { border-color: var(--primary); color: var(--primary); }
 .gb-c.out { background: repeating-linear-gradient(-45deg, var(--surface-2), var(--surface-2) 4px, transparent 4px, transparent 8px); }
 .gb-c.out .gb-in { opacity: .85; border-style: dashed; }
+
+/* خارج الصف (مستأذن / مراجع للإدارة / هارب) وأسماء الغائبين */
+:root { --out: #6b4fbb; --out-bg: #f0ebfb; }
+[data-theme="dark"] { --out: #b9a6f2; --out-bg: rgb(139 108 230 / .18); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --out: #b9a6f2; --out-bg: rgb(139 108 230 / .18); } }
+.badge.out, .mk.out { background: var(--out-bg); color: var(--out); }
+.stile.out { opacity: .6; border-style: dashed; border-color: var(--out); background: repeating-linear-gradient(-45deg, var(--surface), var(--surface) 8px, var(--out-bg) 8px, var(--out-bg) 16px); }
+.badge-btn { display: inline-flex; gap: 4px; align-items: center; background: none; border: 0; padding: 0; cursor: pointer; font: inherit; }
+.badge-btn:hover .badge { filter: brightness(.95); text-decoration: underline; }
+.abs-sum { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.abs-sum > div { background: var(--neu-bg); border-radius: 12px; padding: 8px; text-align: center; display: grid; }
+.abs-sum b { font-size: 1.6rem; line-height: 1.1; } .abs-sum span { font-size: .8rem; color: var(--muted); }
+.abs-sum .ok { background: var(--pos-bg); } .abs-sum .ok b { color: var(--pos); }
+.abs-sum .bad { background: var(--neg-bg); } .abs-sum .bad b { color: var(--neg); }
+.abs-grp { border: 1px solid var(--line); border-radius: 12px; padding: 8px 12px; }
+.abs-h { display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; }
+.abs-grp ol { margin: 0; padding-inline-start: 22px; } .abs-grp li { padding: 3px 0; font-size: 1.05rem; font-weight: 600; }
+.abs-grp li small { margin-inline-start: 8px; font-weight: 400; }
