@@ -17,6 +17,7 @@ import { attendanceReport, outState, evKind, OUT, absentees, absenteesReport } f
 import { NAME_FMT } from '../display.js';
 import { MemoBanner } from './memos.js';
 import { NOTE_KINDS } from '../defaults.js';
+import { quickNote, SessionNotes, sessionNotes } from './notes.js';
 
 const ATT_NEXT = { present: 'absent_unexcused', absent_unexcused: 'absent_excused', absent_excused: 'late', late: 'permitted', permitted: 'admin', admin: 'present', escaped: 'present' };
 const ATT_LABEL = { present: 'حاضر', late: 'متأخر', permitted: 'مستأذن', admin: 'مراجع للإدارة', absent_excused: 'غائب بعذر', absent_unexcused: 'غائب بدون عذر', escaped: 'هارب' };
@@ -111,9 +112,10 @@ export function SessionPage({ id }) {
       <button class=${'btn ' + (mode === 'attendance' ? 'deep' : '')} onClick=${() => setMode(mode === 'attendance' ? 'grid' : 'attendance')}><${Icon} name="check" /> الحضور</button>
       <button class=${'btn ' + (mode === 'homework' ? 'deep' : '')} onClick=${() => setMode(mode === 'homework' ? 'grid' : 'homework')}><${Icon} name="tasks" /> الواجب</button>
       <button class=${'btn ' + (mode === 'quick' ? 'deep' : '')} onClick=${() => setMode(mode === 'quick' ? 'grid' : 'quick')} title="كل لمسة على طالب تسجّل له الحدث المختار مباشرة"><${Icon} name="bolt" /> رصد سريع</button>
-      <button class="btn" onClick=${() => quickNote(s, null)}><${Icon} name="mic" /> ملاحظة</button>
+      <button class="btn" onClick=${() => quickNote(s, null)} title="ملاحظة بالكتابة أو الإملاء الصوتي — تظهر أسفل هذه الأزرار"><${Icon} name="mic" /> ملاحظة${sessionNotes(s.id).length ? ` (${sessionNotes(s.id).length})` : ''}</button>
       <button class="btn" onClick=${() => openPicker(s.id, true)} title="وضع العرض أمام الطلاب"><${Icon} name="screen" /> عرض</button>
     </div>
+    <${SessionNotes} s=${s} />
     ${mode === 'quick' && qType ? html`<div class="quick-strip">
       <span class="qs-lbl">⚡ الرصد السريع — المس الطالب لتسجيل:</span>
       <div class="chips">${quickTypes().slice(0, 10).map(t => html`<button class=${'chip qs-' + t.valence + (t.id === qType.id ? ' on' : '')} onClick=${() => { setQt(t.id); try { localStorage.setItem('daftar-quick-type', t.id); } catch { } }}>${t.icon || t.code} ${t.name}</button>`)}</div>
@@ -229,37 +231,7 @@ function StudentSheet({ sessionId, studentId, close }) {
     <div class="modal-foot"><button class="btn" onClick=${() => quickNote(s, studentId)}><${Icon} name="note" /> ملاحظة خاصة</button><button class="btn primary" onClick=${close}>تم</button></div>`;
 }
 
-// ---------- ملاحظة سريعة (نصية أو صوتية) ----------
-export function quickNote(session, studentId) {
-  openModal(close => html`<${NoteDialog} session=${session} studentId=${studentId} close=${close} />`, { size: 'sm' });
-}
-function NoteDialog({ session, studentId, close }) {
-  const [text, setText] = useState(''); const [kind, setKind] = useState('general'); const [who, setWho] = useState(studentId || '');
-  const [rec, setRec] = useState(false); const recRef = useRef(null);
-  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-  const list = session ? roster(session.class_id, session.date) : [];
-  const mic = () => {
-    if (rec) { recRef.current?.stop(); return; }
-    const r = new SR(); r.lang = 'ar-SA'; r.interimResults = false; r.continuous = true;
-    r.onresult = ev => { const t = [...ev.results].slice(ev.resultIndex).map(x => x[0].transcript).join(' '); setText(v => (v ? v + ' ' : '') + t); };
-    r.onend = () => setRec(false); r.onerror = e => { setRec(false); toast('تعذر التعرف على الصوت: ' + (e.error || ''), 'warn'); };
-    recRef.current = r; r.start(); setRec(true);
-  };
-  useEffect(() => () => recRef.current?.stop(), []);
-  const saveNote = async () => {
-    if (!text.trim()) return toast('اكتب الملاحظة أولاً', 'warn');
-    await save('notes', { student_id: who || null, session_id: session?.id || null, class_id: session?.class_id || null, date: session?.date || todayISO(), kind, text: text.trim() });
-    toast('حُفظت الملاحظة', 'ok'); close();
-  };
-  return html`<${ModalHead} title="ملاحظة سريعة" close=${close} />
-    <div class="modal-body stack">
-      <label class="field"><span>مرتبطة بـ</span><select value=${who} onChange=${e => setWho(e.target.value)}><option value="">الحصة كلها</option>${list.map(x => html`<option value=${x.student.id}>${x.student.full_name}</option>`)}</select></label>
-      <div class="chips">${Object.entries(NOTE_KINDS).map(([k, v]) => html`<button class=${'chip' + (kind === k ? ' on' : '')} onClick=${() => setKind(k)}>${v}</button>`)}</div>
-      <label class="field"><span>النص (خاص بالمعلم ولا يظهر للطالب)</span><textarea rows="4" value=${text} onInput=${e => setText(e.target.value)} autofocus></textarea></label>
-      ${SR ? html`<button class=${'btn ' + (rec ? 'danger' : 'soft')} onClick=${mic}><${Icon} name="mic" /> ${rec ? 'إيقاف التسجيل الصوتي' : 'إملاء صوتي بالعربية'}</button>` : html`<p class="muted small">الإملاء الصوتي غير مدعوم في هذا المتصفح.</p>`}
-    </div>
-    <div class="modal-foot"><button class="btn ghost" onClick=${close}>إلغاء</button><${Btn} cls="primary" onClick=${saveNote}>حفظ</${Btn}></div>`;
-}
+export { quickNote };
 
 // ---------- وضع الواجب ----------
 function HomeworkMode({ s, list, statusOf }) {

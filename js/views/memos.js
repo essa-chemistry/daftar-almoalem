@@ -4,6 +4,7 @@ import { ws, get, save, patch, audit, className, workspace } from '../store.js';
 import { useStore, Icon, Btn, Empty, toast, confirmDialog, formDialog } from '../ui.js';
 import { printHTML } from '../print.js';
 import { fmtH } from '../plan.js';
+import { ClassSessionNotes } from './notes.js';
 import { todayISO, fmtShort, addDays, escapeHTML as e } from '../utils.js';
 
 export const MEMO_KIND = { note: 'ملاحظة', reminder: 'تذكير', todo: 'مهمة للفصل' };
@@ -64,6 +65,7 @@ export function ClassMemos({ c }) {
           <button class="icon-btn sm" title="تعديل" onClick=${() => edit(m)}><${Icon} name="edit" size=${15} /></button>
           <button class="icon-btn sm" title="حذف" onClick=${() => del(m)}><${Icon} name="trash" size=${15} /></button></div></div>`)}</div>`
     : html`<div class="card flat"><${Empty} icon="file" title=${filter === 'all' ? 'لا توجد مذكرات لهذا الفصل بعد' : 'لا شيء هنا'}>اكتب ملاحظة أو تذكيراً في الأعلى.</${Empty}></div>`}
+    <${ClassSessionNotes} classId=${c.id} />
   </div>`;
 }
 
