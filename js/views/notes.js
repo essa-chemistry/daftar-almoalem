@@ -16,13 +16,28 @@ function NoteDialog({ session, studentId, note, close }) {
   const [rec, setRec] = useState(false); const recRef = useRef(null);
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   const list = session ? roster(session.class_id, session.date) : [];
+  const [live, setLive] = useState('');
+  const ERR = {
+    'no-speech': 'لم يصل صوت إلى الميكروفون. تأكد أن الميكروفون الصحيح مختار (أيقونة الميكروفون في شريط العنوان) وغير مكتوم، وتكلّم مباشرة بعد الضغط.',
+    'audio-capture': 'لا يوجد ميكروفون متصل بهذا الجهاز، أو أن جهازاً آخر يستخدمه.',
+    'not-allowed': 'المتصفح لا يسمح باستخدام الميكروفون: اضغط أيقونة القفل/الميكروفون بجانب عنوان الموقع واختر «السماح»، ثم أعد المحاولة.',
+    'service-not-allowed': 'المتصفح لا يسمح بخدمة الإملاء هنا. جرّب Chrome أو Edge.',
+    network: 'الإملاء يحتاج اتصالاً بالإنترنت (يعالَج الصوت عبر خدمة المتصفح). تحقق من الاتصال.',
+    'language-not-supported': 'العربية غير مدعومة للإملاء في هذا المتصفح. جرّب Chrome.',
+  };
   const mic = () => {
     if (rec) { recRef.current?.stop(); return; }
-    const r = new SR(); r.lang = 'ar-SA'; r.interimResults = false; r.continuous = true;
-    r.onresult = ev => { const t = [...ev.results].slice(ev.resultIndex).map(x => x[0].transcript).join(' '); setText(v => (v ? v + ' ' : '') + t); };
-    r.onend = () => setRec(false);
-    r.onerror = e => { setRec(false); toast(e.error === 'not-allowed' ? 'اسمح للمتصفح باستخدام الميكروفون ثم أعد المحاولة' : 'تعذر التعرف على الصوت: ' + (e.error || ''), 'warn', 3500); };
-    recRef.current = r; r.start(); setRec(true);
+    const r = new SR(); r.lang = 'ar-SA'; r.interimResults = true; r.continuous = true; r.maxAlternatives = 1;
+    r.onresult = ev => {
+      let fin = '', mid = '';
+      for (let i = ev.resultIndex; i < ev.results.length; i++) { const t = ev.results[i][0].transcript; if (ev.results[i].isFinal) fin += t + ' '; else mid += t; }
+      if (fin.trim()) setText(v => (v ? v.trimEnd() + ' ' : '') + fin.trim());
+      setLive(mid);
+    };
+    r.onend = () => { setRec(false); setLive(''); };
+    r.onerror = e => { setRec(false); setLive(''); if (e.error === 'aborted') return; toast(ERR[e.error] || 'تعذر التعرف على الصوت: ' + (e.error || ''), 'warn', 6000); };
+    recRef.current = r;
+    try { r.start(); setRec(true); } catch { toast('تعذر بدء الإملاء — أعد المحاولة', 'warn'); }
   };
   useEffect(() => () => recRef.current?.stop(), []);
   const saveNote = async () => {
@@ -36,6 +51,7 @@ function NoteDialog({ session, studentId, note, close }) {
       <label class="field"><span>مرتبطة بـ</span><select value=${who} onChange=${e => setWho(e.target.value)}><option value="">الحصة كلها</option>${list.map(x => html`<option value=${x.student.id}>${x.student.full_name}</option>`)}</select></label>
       <div class="chips">${Object.entries(NOTE_KINDS).map(([k, v]) => html`<button class=${'chip' + (kind === k ? ' on' : '')} onClick=${() => setKind(k)}>${v}</button>`)}</div>
       <label class="field"><span>النص (خاص بالمعلم ولا يظهر للطالب)</span><textarea rows="4" value=${text} onInput=${e => setText(e.target.value)} autofocus placeholder=${rec ? 'تكلّم الآن… سيظهر كلامك هنا نصاً' : ''}></textarea></label>
+      ${rec ? html`<div class="dict-live"><span class="dict-dot"></span>${live || 'أستمع… تكلّم الآن'}</div>` : null}
       ${SR ? html`<button class=${'btn ' + (rec ? 'danger' : 'soft')} onClick=${mic}><${Icon} name="mic" /> ${rec ? 'إيقاف الإملاء' : 'إملاء صوتي — تكلّم ويُكتب كلامك'}</button>
         <p class="muted small" style="margin:0">الإملاء يحوّل صوتك إلى نص داخل المربع، ولا يُحفظ ملف صوتي. راجع النص ثم اضغط «حفظ».</p>`
       : html`<p class="muted small">الإملاء الصوتي غير مدعوم في هذا المتصفح (يعمل في Chrome وEdge وSafari). يمكنك استخدام ميكروفون لوحة مفاتيح الجوال.</p>`}

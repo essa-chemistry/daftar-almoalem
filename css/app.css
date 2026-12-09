@@ -660,3 +660,6 @@ td.gb-sum b { font-size: .95rem; color: var(--primary-strong); }
 .snotes-h { display: flex; align-items: center; gap: 6px; width: 100%; background: none; border: 0; padding: 4px 0; cursor: pointer; font: inherit; color: inherit; }
 .snote { display: flex; gap: 6px; align-items: flex-start; padding: 8px 0; border-top: 1px solid var(--line); }
 .snote-t { white-space: pre-wrap; margin-top: 2px; }
+.dict-live { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-radius: 10px; background: var(--neg-bg); color: var(--ink); font-size: .95rem; min-height: 38px; }
+.dict-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--neg); flex: none; animation: dictp 1s infinite; }
+@keyframes dictp { 50% { opacity: .25; } }
