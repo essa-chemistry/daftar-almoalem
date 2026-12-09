@@ -1,6 +1,7 @@
 // الاختيار العشوائي العادل — دورة محفوظة لكل فصل عبر الحصص والأيام
 // قواعد: لا يتكرر طالب حتى يُسأل كل من في الدورة؛ من غاب يبقى دوره (owed)؛
-// ترجيح لمن سُئل أقل ومن طال انتظاره؛ لا يُسأل مرتين في الحصة ما دام غيره متاحاً.
+// ترجيح لمن سُئل أقل ومن طال انتظاره؛ لا يُسأل مرتين في الحصة ما دام غيره متاحاً؛
+// وفترة راحة عند بداية دورة جديدة لمن سُئلوا في آخر الدورة السابقة.
 import { weightedPick, daysBetween } from './utils.js';
 
 /**
@@ -26,6 +27,18 @@ export function choose({ candidates, members, picks, state, sessionId, today, ex
     st = { cycle_no: st.cycle_no + 1, owed: [...new Set([...(st.owed || []).filter(id => !consumedInCycle.has(id)), ...owed])] };
     rollover = true;
     pool = pool0;
+  }
+  // فترة راحة بين الدورتين: آخر ثلث سُئلوا في نهاية الدورة السابقة لا يُعاد سؤالهم في أول الدورة الجديدة
+  // (تتقلّص كلما سُئل أحد في الدورة الجديدة) — فلا يُسأل الطالب مرتين متتاليتين عند تغيّر الدورة
+  if (st.cycle_no > 1) {
+    const inNew = rollover ? 0 : consumedInCycle.size;
+    const k = Math.floor(members.length / 3) - inNew;
+    if (k > 0) {
+      const prev = picks.filter(p => p.consumed && p.cycle_no === st.cycle_no - 1).sort((a, b) => (b.at || b.date || '').localeCompare(a.at || a.date || ''));
+      const rest = new Set(prev.slice(0, k).map(p => p.student_id));
+      const rested = pool.filter(id => !rest.has(id));
+      if (rested.length) pool = rested;
+    }
   }
   // لا يُسأل مرتين في الحصة ما دام غيره متاحاً
   const askedNow = new Set(picks.filter(p => p.session_id === sessionId).map(p => p.student_id));

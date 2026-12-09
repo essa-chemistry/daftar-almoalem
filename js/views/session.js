@@ -375,8 +375,22 @@ function Picker({ sessionId, close, startPresent, win = null, floating = false }
   const candidates = presentIds.filter(id => !exempt.has(id));
   const stu = id => get('students', id);
 
+  // ظهر اسم الطالب ثم اختير غيره أو أُغلقت النافذة دون تسجيل نتيجة؟ تُحسب له فرصته (سُئل بدون علامة)
+  // حتى لا يُعاد اختياره ويتأخر غيره. الظهور الخاطف (أقل من 3 ثوانٍ) يُعدّ خطأً فلا يُحسب.
+  const pending = useRef(null);
+  pending.current = phase === 'picked' && cur ? cur : null;
+  const settle = async () => {
+    const c = pending.current; pending.current = null;
+    if (!c || Date.now() - (c.shownAt || 0) < 3000) return null;
+    const rows = [...(c.preRows || []), ...await record('asked', c.sid)];
+    stack.push({ label: `∅ سُئل بدون علامة — ${shortName(stu(c.sid)?.full_name)}`, rows });
+    return rows;
+  };
+  useEffect(() => () => { settle(); }, []);
   const draw = async (exclude = []) => {
-    if (busy.current) return; busy.current = true;
+    if (busy.current) return;
+    if (pending.current) await settle();
+    busy.current = true;
     try {
       const picks = ws('picks', p => p.class_id === cls.id);
       const stRow = get('picker_state', cls.id);
@@ -392,13 +406,13 @@ function Picker({ sessionId, close, startPresent, win = null, floating = false }
       const names = candidates.map(id => shortName(stu(id)?.full_name));
       const t0 = Date.now();
       await new Promise(r => { const iv = setInterval(() => { setFlash(names[Math.floor(Math.random() * names.length)] || ''); if (Date.now() - t0 > 650) { clearInterval(iv); r(); } }, 70); });
-      setCur({ sid: res.studentId, attempt: 1, exclude }); setPhase('picked');
+      setCur({ sid: res.studentId, attempt: 1, exclude, shownAt: Date.now() }); setPhase('picked');
     } finally { busy.current = false; }
   };
   const type = sys => typeBySys(sys);
   const record = async (outcome, sid, { factor = 1, volunteer = false, consumed = true, note } = {}) => {
     const sys = { correct: 'answer_correct', partial: 'answer_partial', wrong: 'answer_wrong', no_answer: 'no_answer' }[outcome];
-    const t = type(sys);
+    const t = sys ? type(sys) : null;
     const rows = [];
     if (t) rows.push({ t: 'events', id: (await addEvent(s, sid, t.id, { factor: factor === 1 ? undefined : factor, volunteer: volunteer || undefined, note })).id });
     const stRow = get('picker_state', cls.id);
@@ -438,9 +452,13 @@ function Picker({ sessionId, close, startPresent, win = null, floating = false }
       finish(`🙋 متطوع: ${shortName(stu(vol).full_name)} — ${{ correct: 'صحيحة', partial: 'شبه صحيحة', wrong: 'خاطئة' }[outcome]}`, rows);
     } finally { busy.current = false; }
   };
-  const skip = () => {
-    if (cur?.preRows?.length) { stack.push({ label: 'محاولة أولى', rows: cur.preRows }); }
-    setCur(null); setPhase('idle'); setLast('∅ تُجوِز بدون علامة');
+  // سُئل بدون علامة: تُحسب له فرصة في الدورة (بلا نقاط) — للتراجع استخدم «تراجع»
+  const skip = async () => {
+    if (!cur || busy.current) return; busy.current = true;
+    try {
+      const rows = [...(cur.preRows || []), ...await record('asked', cur.sid)];
+      finish(`∅ سُئل بدون علامة — ${shortName(stu(cur.sid).full_name)}`, rows);
+    } finally { busy.current = false; }
   };
   const undo = async () => {
     const it = stack.pop(); if (!it) return toast('لا يوجد ما يُتراجع عنه');
@@ -492,14 +510,15 @@ function Picker({ sessionId, close, startPresent, win = null, floating = false }
           <button class="btn" disabled=${cur.attempt === 2} onClick=${retry}>↻ محاولة ثانية<span class="kbd">R</span></button>
           <button class="btn" onClick=${noAnswer}>⊘ لم يجب، غيره<span class="kbd">N</span></button>
           <button class="btn" onClick=${() => setPhase('volunteer')}>🙋 أجاب متطوع<span class="kbd">V</span></button>
-          <button class="btn" onClick=${skip}>∅ بدون علامة<span class="kbd">S</span></button>
+          <button class="btn" onClick=${skip} title="تُحسب له فرصته في الدورة بدون نقاط">∅ سُئل بدون علامة<span class="kbd">S</span></button>
         </div>` : null}
       ${phase === 'volAnswer' ? html`<div class="outcomes"><button class="btn ok" onClick=${() => volunteerAnswer('correct')}><span class="sym">✓</span>صحيحة</button><button class="btn half" onClick=${() => volunteerAnswer('partial')}><span class="sym">◐</span>شبه صحيحة</button><button class="btn no" onClick=${() => volunteerAnswer('wrong')}><span class="sym">✗</span>خاطئة</button></div>` : null}
       ${['idle', 'done'].includes(phase) ? html`<button class="btn primary xl block" style="margin-top:14px" onClick=${() => draw()}><${Icon} name="shuffle" /> اختر ${phase === 'done' ? 'التالي' : 'طالباً'}</button>` : null}
     </div>
     <div class="modal-foot" style="justify-content:space-between">
       <button class="btn sm" disabled=${!stack.length} onClick=${undo}><${Icon} name="undo" size=${16} /> تراجع ${stack.length ? `(${stack.length})` : ''}</button>
-      <span class="muted small">الدورة ${get('picker_state', cls.id)?.cycle_no || 1}</span>
+      ${(() => { const cyc = get('picker_state', cls.id)?.cycle_no || 1; const done = new Set(ws('picks', p => p.class_id === cls.id && p.consumed && p.cycle_no === cyc).map(p => p.student_id)); const left = list.filter(x => !done.has(x.student.id)).length;
+        return html`<span class="muted small" title="لا يتكرر طالب حتى يُسأل كل طلاب الدورة">الدورة ${cyc} • بقي ${left} من ${list.length}</span>`; })()}
       <button class="btn sm ghost" onClick=${close}>إغلاق</button>
     </div></div>`;
 }
